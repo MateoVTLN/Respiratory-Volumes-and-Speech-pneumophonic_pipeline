@@ -17,7 +17,7 @@ The pipeline operates in milestones:
 
 | Milestone | Status | Description |
 |-----------|--------|-------------|
-| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices), corpus version 2 |
+| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices), corpus version 3 |
 | **M2** | Done | Exploratory correlation analysis (global, time-resolved, FRC-aligned, stratified) |
 | **M3** | Done | Audio to respiratory models: %RC regression, above/below-FRC classification, CCA / PLS |
 | **M4** | Planned | Sequence models (LSTM / 1D-CNN) |
@@ -27,8 +27,10 @@ The pipeline operates in milestones:
 Main findings on the healthy cohort (39 subjects, 550 paired recordings; details in `notebooks/`, start with
 `results_summary.ipynb`): during a sustained exhale the signal level and the chest-wall volume decline
 together, but there is no acoustic or compartmental event at FRC itself and no frame-level mapping from the
-voice to the breathing (%RC regression R² ≈ 0; the above/below-FRC classifier mostly reads how far the
-breath has progressed).
+voice to the breathing in sustained phonation (%RC regression R² ≈ 0; the above/below-FRC classifier mostly
+reads how far the breath has progressed). In reading, a weak frame-level coupling beats phase-randomised
+surrogates in 14 of 37 subjects. These results come from corpus version 3, in which the OEP is aligned on
+the sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late).
 
 ## Installation
 
@@ -112,6 +114,7 @@ pneumophonic_pipeline/
 │   ├── batch_extract.py                # Batch paired extraction (all subjects; holds TASK_MAP)
 │   ├── reextract_subject.py            # Re-extract one subject with corrected timing
 │   ├── repair_corpus_v2.py             # Upgrade existing .h5 files to feature version 2
+│   ├── reextract_corpus.py             # Re-extract the whole corpus from the raw data (version 3)
 │   ├── plot_paired_features.py         # Interactive per-recording PDF plot
 │   ├── batch_plot_paired.py            # Batch PDF generation from HDF5
 │   ├── m2_correlation.py               # M2 correlation analysis (Levels 1-7)
@@ -206,15 +209,29 @@ python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/pai
 Originals are copied to `paired_backup_v1/` next to the paired folder first (never overwritten); the
 script is idempotent (files already at version 2 are skipped).
 
-## Paired HDF5 Features (version 2)
+### 7. Re-extract the whole corpus (feature version 3)
+
+Version 3 reads the audio falling edge from the sync pulse inside each render. The stored files cannot
+be repaired in place (the OEP outside each window is not kept), so the corpus is re-extracted from the
+raw subject folders, with the same audio windows as a reference corpus:
+
+```bash
+python scripts/reextract_corpus.py --raw-root "<folder holding the YYYYMMDD_<ID> subject folders>"     --ref-dir data_target/healthy_subjects/paired_backup_v2 --out-dir data_target/healthy_subjects/paired_v3
+```
+
+It writes `reextraction_comparison.csv` (same audio window? OEP shift relative to the reference) and
+resumes where it stopped if run again.
+
+## Paired HDF5 Features (version 3)
 
 Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio grid, the full `stft`,
 `mel` and `mfcc` matrices, and attributes (`fs_oep`, `frc_volume`, `sync_time_offset_sec`,
+`audio_sync_source`, `audio_falling_edge_sec`, `audio_start_sec`, `audio_end_sec`, `f0_method`,
 `feature_version`, ...). Load with `PairedFeatureExtractor.load_hdf5(path)` → `(df, attrs)`.
 
 | Column | Meaning |
 |--------|---------|
-| `f0`, `voiced` | pitch (pYIN) and voicing flag |
+| `f0`, `voiced` | pitch (pYIN for speech, Praat for singing voice types) and voicing flag |
 | `level_db`, `rms_audio` | **signal level**: frame RMS of the peak-normalised file, in dB and linear. Relative and uncalibrated (no calibration tone was recorded): use it to follow how the level changes, not as a loudness |
 | `energy` | RMS of the processed signal (denoised, pre-emphasised, scaled to unit energy per file): comparable within a recording only |
 | `spectral_centroid` | in Hz |
@@ -225,7 +242,9 @@ Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio 
 | `rc_contrib`, `ab_contrib` | **%RC as defined by Zocco**: share of the airflow coming from the rib cage (smoothed flow_rc / flow_cw) |
 
 Version 2 (2026-11) fixed the MFCC hop (version 1 MFCC columns covered only the first 71 % of each
-recording), stored the centroid in Hz, and added `level_db` and `rc_contrib`.
+recording), stored the centroid in Hz, and added `level_db` and `rc_contrib`. Version 3 (2026-12) reads the
+audio falling edge inside each render (the OEP was 1.0 s late before), uses Praat F0 for singing voice
+types, and stores the audio window bounds.
 
 ## Key Parameters
 
@@ -238,12 +257,17 @@ recording), stored the centroid in Hz, and added `level_db` and `rc_contrib`.
 | OEP flow LP filter | 4th-order Butterworth, 10 Hz | Zocco thesis |
 | Flow calibration factor | k = 0.916 | Zocco thesis (Section 4.1.3) |
 | F0 search / cleanup (speech) | pYIN 50-500 Hz / 60-350 Hz | Physiological bounds |
-| F0 range (singers) | `extract(..., voice_type='soprano')`: 220-1500 Hz; mezzo-soprano 150-1100 Hz | `config.pitch_range_for` |
+| F0 range (singers) | `extract(..., voice_type='soprano')`: 220-1500 Hz; mezzo-soprano 150-1100 Hz; Praat cross-correlation tracker | `config.pitch_range_for`, `config.default_f0_method` |
 
 ## Synchronization Method
 
-Audio and OEP are synchronized via a 1-second rectangular pulse recorded on both systems.
-The `falling edge` column in each subject's Excel timing file provides the OEP time (in seconds) of the sync pulse for each task. This is the primary sync method, bypassing unreliable peak-pairing heuristics.
+Audio and OEP are synchronized via a 1-second rectangular pulse sent from the audio interface output to
+the OEP analog input (Zocco thesis §3.2.2). The `falling edge` column in each subject's Excel timing file
+provides the OEP time (in seconds) of the pulse for each task. On the audio side the falling edge is read
+from the pulse rendered inside each audio file (`sync.detect_embedded_sync_pulse`): the healthy renders
+start 1 s before their sync item, so the pulse sits at 1.5-2.5 s in every render. Raw takes that carry
+no pulse fall back on `sync_signal.wav` (falling edge 1.5 s), which assumes the take starts with the
+sync item.
 
 ## References
 
