@@ -123,9 +123,10 @@ def _butterworth_lowpass(data: np.ndarray, cutoff: float, fs: float, order: int 
     nyq = 0.5 * fs
     b, a = sp_signal.butter(order, cutoff / nyq, btype='low')
 
-    # filtfilt requires len(data) > padlen = 3 * max(len(a), len(b)) - 1
+    # filtfilt's default padlen is 3 * max(len(a), len(b)) and it requires
+    # len(data) > padlen (a 15-sample segment used to slip through and crash).
     min_length = 3 * max(len(a), len(b))
-    if len(data) < min_length:
+    if len(data) <= min_length:
         logger.warning(
             f"  OEP segment too short for Butterworth filter "
             f"({len(data)} < {min_length} samples) — using unfiltered data"

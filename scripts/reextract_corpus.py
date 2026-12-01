@@ -19,6 +19,10 @@ Windows reproduce how the reference corpus was built:
     reextract_subject.py), and FrRo a_2 / a_3 cut to the reference length (a
     trailing laugh and a trailing cough were removed by hand).
 
+Re-running the same command resumes: files already re-extracted (listed as ok
+in reextraction_comparison.csv) are kept, and the run stops cleanly if the raw
+drive disappears.
+
 Usage:
     python scripts/reextract_corpus.py \
         --raw-root "M:/A_THESIS_POLIMI_M2/uncompressed _DATASET_SPEECH_ZoccoBianca/Speech analysis/DATA/voice acquisitions" \
@@ -90,16 +94,35 @@ def main():
     subjects = args.subjects or sorted(ref)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
-    rows, t0 = [], time.time()
+    # Resume: keep the files already re-extracted (status ok, file present)
+    # and only redo the rest. The comparison table is rebuilt from both.
+    table = args.out_dir / 'reextraction_comparison.csv'
+    rows = []
+    if table.exists():
+        old = pd.read_csv(table)
+        old = old[(old['status'] == 'ok') & old['task'].notna()]
+        rows = [r for r in old.to_dict('records')
+                if (args.out_dir / f"{r['subject']}_{r['task']}.h5").exists()]
+    done = {(r['subject'], r['task']) for r in rows}
+
+    t0 = time.time()
     for sid in subjects:
+        todo = [t for t in ref[sid] if (sid, t) not in done]
+        if not todo:
+            continue
+        if not args.raw_root.exists():
+            sys.exit(f"raw root not reachable ({args.raw_root}); stopped before {sid}. "
+                     f"Reconnect the drive and run again: finished files are kept.")
         folders = sorted(args.raw_root.glob(f'*_{sid}'))
         if len(folders) != 1:
             print(f"{sid}: {len(folders)} raw folders found, skip")
             rows.append(dict(subject=sid, status=f'{len(folders)} raw folders'))
             continue
         timing = 'suggested' if sid in SUGGESTED_TIMING_SUBJECTS else 'excel'
-        res = reextract(folders[0], args.out_dir, timing=timing, tasks=ref[sid], verbose=False)
-        for task in [t for (s, t) in TRIM_END_TO_REFERENCE if s == sid]:
+        res = reextract(folders[0], args.out_dir, timing=timing, tasks=todo, verbose=False)
+        if not args.raw_root.exists():
+            sys.exit(f"raw root lost during {sid}; run again to resume (its files will be redone).")
+        for task in [t for (s, t) in TRIM_END_TO_REFERENCE if s == sid and t in todo]:
             new = args.out_dir / f"{sid}_{task}.h5"
             if not new.exists():
                 continue
@@ -117,11 +140,11 @@ def main():
                 r.update(compare(refp, new))
             rows.append(r)
         ok = sum(r['status'] == 'ok' for r in res)
-        print(f"{sid}: {ok}/{len(ref[sid])} files  [{time.time() - t0:.0f} s]", flush=True)
-        pd.DataFrame(rows).to_csv(args.out_dir / 'reextraction_comparison.csv', index=False)
+        print(f"{sid}: {ok}/{len(todo)} files  [{time.time() - t0:.0f} s]", flush=True)
+        pd.DataFrame(rows).to_csv(table, index=False)
 
     df = pd.DataFrame(rows)
-    df.to_csv(args.out_dir / 'reextraction_comparison.csv', index=False)
+    df.to_csv(table, index=False)
     good = df[df.get('status') == 'ok']
     print(f"\n{len(good)} files re-extracted out of {sum(len(v) for v in ref.values())} reference files")
     if len(good):
