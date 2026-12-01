@@ -28,10 +28,27 @@ Outputs (written under --output-dir)
                                  with demographic columns attached
 - frc_stratified_summary.xlsx  : full effect-size table, one row per
                                  (feature × stratum)
+- frc_split_control.csv        : CONTROL. The same 'All' effect size when every
+                                 recording is split at the crossing position of
+                                 ANOTHER recording (shuffled, n_perm times), and
+                                 at fixed 25/50/75 % positions. In a sustained
+                                 vowel 'above FRC' is also 'early in the breath',
+                                 so a shift is FRC-specific only if it clearly
+                                 beats this null.
 - forest_<feature>.pdf         : forest plot of median shift + bootstrap CI
                                  across strata, with d annotated
 - hist_strat_<feature>.pdf     : 2x2 small-multiple histograms of the per-segment
                                  shift, one panel per YM/YF/EM/EF subgroup
+
+Features (feature version 2 corpus):
+  f0          mean F0 of voiced frames (Hz)
+  level_db    mean signal level of voiced frames, 20*log10(rms_audio) (dB, relative
+              to the file: shifts are valid, absolute values are not calibrated)
+  pct_rc      rib-cage VOLUME SHARE Vrc/Vcw (absolute volumes) -- drifts up in
+              any exhale, kept for continuity with the June 2026 results
+  rc_contrib  Zocco's %RC: rib-cage share of the VOLUME CHANGE over the phase
+              (slope of Vrc against Vcw), the physiologically meaningful one
+  flow_cw     mean chest-wall flow (L/s, negative = expiration)
 
 Usage
 -----
@@ -59,7 +76,7 @@ import matplotlib.pyplot as plt
 # Allow running this script directly from anywhere in the repo
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from pneumophonic_analysis.paired_features import PairedFeatureExtractor
+from pneumophonic_analysis.paired_features import PairedFeatureExtractor, phase_rc_contribution
 from pneumophonic_analysis.effect_size import (
     compute_paired_effect_size,
     interpret_cohen_d,
@@ -79,10 +96,14 @@ logging.basicConfig(
 FRC_TASKS = ['a_2', 'a_3']
 GLIDE_TASKS = ['a_7']        # A-GLIDE glissando, analysed separately
 
-# Features compared above vs. below FRC. Matches the existing L3 pipeline.
-FEATURES = ['f0', 'energy', 'pct_rc', 'flow_cw']
+# Features compared above vs. below FRC (see module docstring for definitions).
+FEATURES = ['f0', 'level_db', 'pct_rc', 'rc_contrib', 'flow_cw']
 
-UNITS = {'f0': 'Hz', 'energy': 'rms', 'pct_rc': 'fraction', 'flow_cw': 'L/s'}
+UNITS = {'f0': 'Hz', 'level_db': 'dB', 'energy': 'rms', 'pct_rc': 'fraction',
+         'rc_contrib': 'fraction', 'flow_cw': 'L/s'}
+
+LABELS = {'f0': 'F0', 'level_db': 'signal level', 'pct_rc': 'rib-cage volume share (Vrc/Vcw)',
+          'rc_contrib': '%RC (Zocco: share of the volume change)', 'flow_cw': 'chest-wall flow'}
 
 
 # ---------------------------------------------------------------------------
@@ -211,10 +232,12 @@ def compute_segment_features(
     """
     Reduce above/below DataFrames to the per-segment summary used by L3.
 
-    Convention (matches scripts/m2_correlation.py — `run_frc_analysis`):
-      * F0 and energy   → averaged over VOICED frames only
-                          (voiced flag == 1.0, strict equality)
-      * flow_cw, pct_rc → averaged over ALL frames
+    Convention:
+      * F0 and signal level (level_db) → averaged over VOICED frames only
+        (voiced flag == 1.0, strict equality)
+      * flow_cw, pct_rc                → averaged over ALL frames
+      * rc_contrib                     → Zocco's %RC of the phase: slope of
+        Vrc against Vcw over ALL frames of that side (phase_rc_contribution)
 
     Returns None if either side has fewer than `min_voiced_frames` voiced
     frames — the same 10-frame guard the original uses.
@@ -224,16 +247,23 @@ def compute_segment_features(
     if len(above_v) < min_voiced_frames or len(below_v) < min_voiced_frames:
         return None
 
-    return {
+    out = {
         'f0_above':      float(np.nanmean(above_v['f0'])),
         'f0_below':      float(np.nanmean(below_v['f0'])),
-        'energy_above':  float(above_v['energy'].mean()),
-        'energy_below':  float(below_v['energy'].mean()),
         'flow_cw_above': float(above['flow_cw'].mean()),
         'flow_cw_below': float(below['flow_cw'].mean()),
         'pct_rc_above':  float(above['pct_rc'].mean()),
         'pct_rc_below':  float(below['pct_rc'].mean()),
+        'rc_contrib_above': phase_rc_contribution(above['vrc'].values, above['vcw'].values),
+        'rc_contrib_below': phase_rc_contribution(below['vrc'].values, below['vcw'].values),
     }
+    if 'level_db' in above.columns:
+        out['level_db_above'] = float(above_v['level_db'].mean())
+        out['level_db_below'] = float(below_v['level_db'].mean())
+    if 'energy' in above.columns:          # kept for reference (within-recording only)
+        out['energy_above'] = float(above_v['energy'].mean())
+        out['energy_below'] = float(below_v['energy'].mean())
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -439,6 +469,106 @@ def collect_paired_segments(
 
 
 # ---------------------------------------------------------------------------
+# Control: is a shift specific to FRC, or does any split of the breath do it?
+# ---------------------------------------------------------------------------
+
+def collect_recordings_for_control(
+    paired_dir: Path,
+    metadata: pd.DataFrame,
+    tasks: List[str] = FRC_TASKS,
+) -> List[dict]:
+    """Sustained recordings with a GENUINE FRC crossing (kept in memory for the control)."""
+    valid = set(metadata['subject_id'])
+    recs = []
+    for h5 in sorted(Path(paired_dir).rglob('*.h5')):
+        try:
+            df, attrs = PairedFeatureExtractor.load_hdf5(h5)
+        except Exception:
+            continue
+        sid, task = attrs.get('subject_id'), attrs.get('task_name')
+        if task not in tasks or sid not in valid or 'delta_vcw_frc' not in df.columns:
+            continue
+        cross = find_genuine_frc_crossing(df['delta_vcw_frc'].values)
+        if cross is None or cross < 20 or len(df) - cross < 20:
+            continue
+        if compute_segment_features(df.iloc[:cross], df.iloc[cross:]) is None:
+            continue
+        recs.append(dict(subject_id=str(sid), task=task, df=df, cross=cross,
+                         frac=cross / len(df)))
+    return recs
+
+
+def _shift_table(recs: List[dict], fracs: np.ndarray) -> pd.DataFrame:
+    """Below-minus-above shift of every feature, each recording split at fraction q."""
+    rows = []
+    for r, q in zip(recs, fracs):
+        n = len(r['df'])
+        c = min(max(int(round(q * n)), 20), n - 20)
+        f = compute_segment_features(r['df'].iloc[:c], r['df'].iloc[c:])
+        if f is None:
+            continue
+        row = {'subject_id': r['subject_id']}
+        for feat in FEATURES:
+            if f'{feat}_above' in f:
+                row[feat] = f[f'{feat}_below'] - f[f'{feat}_above']
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def _cohen(s) -> float:
+    s = pd.Series(s, dtype=float).dropna()
+    return float(s.mean() / s.std(ddof=1)) if len(s) > 2 and s.std(ddof=1) > 0 else float('nan')
+
+
+def frc_split_control(recs: List[dict], n_perm: int = 200, seed: int = 0) -> pd.DataFrame:
+    """
+    Cohen's d of the below-minus-above shift ('All' stratum) for:
+      * the genuine FRC split,
+      * n_perm shuffles: each recording split at the crossing FRACTION of another
+        recording (same recordings, same timing statistics, FRC information removed),
+      * fixed splits at 25 / 50 / 75 % of the recording.
+    Also d computed per subject (each subject's a_2 / a_3 shifts averaged first,
+    since two vowels of the same person are not independent observations).
+
+    p_perm = share of shuffles whose |d| is at least the genuine |d|. A small
+    p_perm means the true FRC position matters; a large one means the shift is
+    just the steady drift along the breath.
+    """
+    fr = np.array([r['frac'] for r in recs])
+    genuine = _shift_table(recs, fr)
+    rng = np.random.default_rng(seed)
+    null = {feat: [] for feat in FEATURES}
+    for _ in range(n_perm):
+        t = _shift_table(recs, rng.permutation(fr))
+        for feat in FEATURES:
+            if feat in t:
+                null[feat].append(_cohen(t[feat]))
+    fixed = {q: _shift_table(recs, np.full(len(recs), q)) for q in (0.25, 0.5, 0.75)}
+    rows = []
+    for feat in FEATURES:
+        if feat not in genuine:
+            continue
+        d = _cohen(genuine[feat])
+        per_subj = genuine.groupby('subject_id')[feat].mean()
+        nd = np.array([x for x in null[feat] if np.isfinite(x)])
+        rows.append({
+            'feature': feat,
+            'n_recordings': int(genuine[feat].notna().sum()),
+            'n_subjects': int(per_subj.notna().sum()),
+            'd_genuine': d,
+            'd_genuine_per_subject': _cohen(per_subj),
+            'd_null_mean': float(nd.mean()) if len(nd) else np.nan,
+            'd_null_lo': float(np.percentile(nd, 2.5)) if len(nd) else np.nan,
+            'd_null_hi': float(np.percentile(nd, 97.5)) if len(nd) else np.nan,
+            'p_perm': float((np.sum(np.abs(nd) >= abs(d)) + 1) / (len(nd) + 1)) if len(nd) else np.nan,
+            'd_split_25': _cohen(fixed[0.25][feat]) if feat in fixed[0.25] else np.nan,
+            'd_split_50': _cohen(fixed[0.5][feat]) if feat in fixed[0.5] else np.nan,
+            'd_split_75': _cohen(fixed[0.75][feat]) if feat in fixed[0.75] else np.nan,
+        })
+    return pd.DataFrame(rows)
+
+
+# ---------------------------------------------------------------------------
 # Stratified effect sizes
 # ---------------------------------------------------------------------------
 
@@ -628,6 +758,8 @@ def main() -> None:
                         help='Age cutoff for Young vs Elder (default: 55)')
     parser.add_argument('--tasks', nargs='+', default=FRC_TASKS,
                         help=f'Tasks to include (default: {FRC_TASKS})')
+    parser.add_argument('--n-perm', type=int, default=200,
+                        help='Shuffles for the FRC split control (default: 200)')
     args = parser.parse_args()
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -684,6 +816,18 @@ def main() -> None:
                 f"sign_consistency={r['sign_consistency']:.0%}  "
                 f"Wilcoxon p={r['wilcoxon_p']:.2e}"
             )
+
+    # Control: does the genuine FRC position matter, beyond the drift along the breath?
+    logger.info(f"\nFRC split control ({args.n_perm} shuffles of the crossing positions)...")
+    recs = collect_recordings_for_control(args.paired_dir, metadata, tasks=args.tasks)
+    control = frc_split_control(recs, n_perm=args.n_perm)
+    control.to_csv(args.output_dir / 'frc_split_control.csv', index=False)
+    for _, r in control.iterrows():
+        logger.info(
+            f"  {r['feature']:10s}  d_genuine={r['d_genuine']:+.2f}  "
+            f"null={r['d_null_mean']:+.2f} [{r['d_null_lo']:+.2f},{r['d_null_hi']:+.2f}]  "
+            f"p_perm={r['p_perm']:.3f}  per-subject d={r['d_genuine_per_subject']:+.2f}"
+        )
 
     logger.info(f"\nDone — see {args.output_dir}")
 

@@ -25,8 +25,18 @@ Outputs:
 
 Usage:
     python m2_correlation.py
+
+Feature notes (paired corpus feature version 2):
+  * level_db = 20*log10(rms_audio): signal level of the raw recording. It is relative to
+    each file (peak-normalised, no calibration tone), so only WITHIN-recording changes or
+    scale-free summaries (dB/s decline, dB range) are compared across recordings.
+  * `energy` (processed, unit-energy signal) scales like 1/duration across recordings and is
+    therefore not used for cross-recording comparisons any more.
+  * pct_rc = rib-cage VOLUME SHARE (Vrc/Vcw); rc_contrib = Zocco's %RC (rib-cage share of the
+    volume CHANGE). Level 3 uses the genuine (baseline) FRC crossing from analyze_l3_stratified.
 """
 import logging
+import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
@@ -36,7 +46,11 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats
 from scipy.signal import correlate
-from pneumophonic_analysis.paired_features import PairedFeatureExtractor
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from pneumophonic_analysis.paired_features import PairedFeatureExtractor, phase_rc_contribution
+from analyze_l3_stratified import split_segment_at_frc, compute_segment_features
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -65,6 +79,26 @@ GLIDE_TASKS = {'a_7'}                        # A-GLIDE: volitional pitch sweep, 
 SPEECH_TASKS = {'f_1', 'f_2', 'f_3', 'f_4', 'f_5', 'testo'}
 VOWEL_TASKS = {'a', 'e', 'i', 'o', 'u'}
 
+# ---- Level 1 / Level 4 summary columns (all comparable across recordings) ----
+AUDIO_SUMMARY_COLS = ['f0_mean', 'f0_std', 'level_slope_db_s', 'level_range_db',
+                      'spectral_centroid_mean']
+OEP_SUMMARY_COLS = ['delta_vcw_range', 'flow_cw_mean', 'flow_cw_std', 'pct_rc_mean',
+                    'rc_contrib_exp']
+GLOBAL_SCATTER_PAIRS = [
+    ('delta_vcw_range', 'level_slope_db_s', 'Volume excursion vs signal-level decline'),
+    ('flow_cw_mean', 'f0_mean', 'Mean flow vs mean F0'),
+    ('flow_cw_std', 'level_range_db', 'Flow variability vs signal-level range'),
+    ('rc_contrib_exp', 'f0_mean', '%RC (Zocco) vs mean F0'),
+]
+
+# ---- Level 7 respiratory targets ----
+MFCC_OEP_TARGETS = ['flow_cw', 'delta_vcw', 'pct_rc', 'rc_contrib']
+
+# ---- Level 3 features (from analyze_l3_stratified.compute_segment_features) ----
+FRC_SHIFT_FEATURES = [('f0', 'F0 (Hz)'), ('level_db', 'Signal level (dB)'),
+                      ('pct_rc', 'Rib-cage volume share'), ('rc_contrib', '%RC (Zocco)'),
+                      ('flow_cw', 'Flow CW (L/s)')]
+
 # ---- Metadata loading ----
 def load_subject_metadata(batch_name):
     """Load subjects_metadata.csv with sex/age info."""
@@ -87,8 +121,26 @@ def load_subject_metadata(batch_name):
 # LEVEL 1: GLOBAL (per-segment) correlations
 # =====================================================================
 
+def expiratory_rc_contribution(df, min_flow=0.05):
+    """Zocco %RC over the expiratory frames of a recording (flow-weighted rc_contrib)."""
+    if 'rc_contrib' not in df.columns:
+        return np.nan
+    m = (df['flow_cw'] < -min_flow) & np.isfinite(df['rc_contrib'])
+    if m.sum() < 10:
+        return np.nan
+    w = np.abs(df.loc[m, 'flow_cw'].values)
+    return float(np.sum(df.loc[m, 'rc_contrib'].values * w) / np.sum(w))
+
+
 def compute_segment_summary(df, meta):
-    """Compute summary statistics for one paired segment."""
+    """
+    Summary statistics for one paired recording.
+
+    Every audio summary is scale-free so that it can be compared ACROSS recordings:
+    F0 in Hz, spectral centroid in Hz, signal-level DECLINE in dB/s and level RANGE in dB
+    (both from level_db within the recording). The raw `energy` mean is not used: after the
+    per-recording unit-energy normalisation it mostly measures 1/duration.
+    """
     voiced = df[df['voiced'] == 1.0]
     n_voiced = len(voiced)
     n_total = len(df)
@@ -107,20 +159,16 @@ def compute_segment_summary(df, meta):
         summary['f0_mean'] = np.nanmean(voiced['f0'])
         summary['f0_std'] = np.nanstd(voiced['f0'])
         summary['f0_range'] = np.nanmax(voiced['f0']) - np.nanmin(voiced['f0'])
-        summary['energy_mean'] = voiced['energy'].mean()
-        summary['energy_std'] = voiced['energy'].std()
+        lv = voiced['level_db'].values
+        tt = voiced['time'].values
+        ok = np.isfinite(lv)
+        summary['level_slope_db_s'] = float(np.polyfit(tt[ok], lv[ok], 1)[0]) if ok.sum() > 10 else np.nan
+        summary['level_range_db'] = float(np.percentile(lv[ok], 95) - np.percentile(lv[ok], 5)) if ok.sum() > 10 else np.nan
         summary['spectral_centroid_mean'] = voiced['spectral_centroid'].mean()
-
-        # MFCCs — mean of first 5
-        for i in range(min(5, sum(1 for c in voiced.columns if c.startswith('mfcc_')))):
-            summary[f'mfcc_{i}_mean'] = voiced[f'mfcc_{i}'].mean()
     else:
-        summary['f0_mean'] = np.nan
-        summary['f0_std'] = np.nan
-        summary['f0_range'] = np.nan
-        summary['energy_mean'] = np.nan
-        summary['energy_std'] = np.nan
-        summary['spectral_centroid_mean'] = np.nan
+        for k in ('f0_mean', 'f0_std', 'f0_range', 'level_slope_db_s', 'level_range_db',
+                  'spectral_centroid_mean'):
+            summary[k] = np.nan
 
     # --- OEP features (all frames) ---
     summary['vcw_mean'] = df['vcw'].mean()
@@ -129,35 +177,23 @@ def compute_segment_summary(df, meta):
     summary['flow_cw_std'] = df['flow_cw'].std()
     summary['flow_rc_mean'] = df['flow_rc'].mean()
     summary['flow_ab_mean'] = df['flow_ab'].mean()
-    summary['pct_rc_mean'] = df['pct_rc'].mean()
+    summary['pct_rc_mean'] = df['pct_rc'].mean()          # rib-cage volume share
     summary['pct_rc_std'] = df['pct_rc'].std()
-    summary['pct_ab_mean'] = df['pct_ab'].mean()
+    summary['rc_contrib_exp'] = expiratory_rc_contribution(df)   # Zocco %RC (expiration)
 
     # --- Within-segment correlations (voiced only) ---
-    if n_voiced > 20:
-        r, p = stats.pearsonr(voiced['energy'], voiced['delta_vcw'])
-        summary['corr_energy_deltavcw'] = r
-        summary['pval_energy_deltavcw'] = p
+    def _r(a, b):
+        v = voiced[[a, b]].replace([np.inf, -np.inf], np.nan).dropna()
+        if len(v) > 20 and v[a].std() > 0 and v[b].std() > 0:
+            return stats.pearsonr(v[a], v[b])
+        return (np.nan, np.nan)
 
-        f0_valid = voiced.dropna(subset=['f0'])
-        if len(f0_valid) > 20:
-            r, p = stats.pearsonr(f0_valid['f0'], f0_valid['flow_cw'])
-            summary['corr_f0_flowcw'] = r
-            summary['pval_f0_flowcw'] = p
-        else:
-            summary['corr_f0_flowcw'] = np.nan
-            summary['pval_f0_flowcw'] = np.nan
-
-        r, p = stats.pearsonr(voiced['energy'], voiced['flow_cw'])
-        summary['corr_energy_flowcw'] = r
-        summary['pval_energy_flowcw'] = p
-    else:
-        summary['corr_energy_deltavcw'] = np.nan
-        summary['pval_energy_deltavcw'] = np.nan
-        summary['corr_f0_flowcw'] = np.nan
-        summary['pval_f0_flowcw'] = np.nan
-        summary['corr_energy_flowcw'] = np.nan
-        summary['pval_energy_flowcw'] = np.nan
+    for name, (a, b) in {'level_deltavcw': ('level_db', 'delta_vcw'),
+                         'f0_flowcw': ('f0', 'flow_cw'),
+                         'level_flowcw': ('level_db', 'flow_cw')}.items():
+        r, p = _r(a, b) if n_voiced > 20 else (np.nan, np.nan)
+        summary[f'corr_{name}'] = r
+        summary[f'pval_{name}'] = p
 
     return summary
 
@@ -185,9 +221,8 @@ def run_global_analysis(paired_dir, output_dir):
           f"{summary_df['subject_id'].nunique()} subjects")
 
     # ---- Correlation heatmap ----
-    audio_cols = ['f0_mean', 'f0_std', 'energy_mean', 'energy_std', 'spectral_centroid_mean']
-    oep_cols = ['delta_vcw_range', 'flow_cw_mean', 'flow_cw_std', 'pct_rc_mean', 'pct_rc_std']
-    all_corr_cols = audio_cols + oep_cols
+    # duration_sec is shown on purpose: it reveals which summaries just scale with length.
+    all_corr_cols = ['duration_sec'] + AUDIO_SUMMARY_COLS + OEP_SUMMARY_COLS
     available = [c for c in all_corr_cols if c in summary_df.columns]
     corr_data = summary_df[available].dropna()
 
@@ -217,12 +252,7 @@ def run_global_analysis(paired_dir, output_dir):
             print(f"  Saved: global_correlation_{task_group_name}.pdf")
 
     # ---- Key scatter plots ----
-    scatter_pairs = [
-        ('delta_vcw_range', 'energy_mean', 'Volume Excursion vs Mean Energy'),
-        ('flow_cw_mean', 'f0_mean', 'Mean Flow vs Mean F0'),
-        ('flow_cw_std', 'energy_std', 'Flow Variability vs Energy Variability'),
-        ('pct_rc_mean', 'f0_mean', 'Mean %RC vs Mean F0'),
-    ]
+    scatter_pairs = GLOBAL_SCATTER_PAIRS
 
     fig, axes = plt.subplots(2, 2, figsize=(14, 12))
     for idx, (x_col, y_col, title) in enumerate(scatter_pairs):
@@ -252,7 +282,7 @@ def run_global_analysis(paired_dir, output_dir):
     print("  Saved: global_scatter_plots.pdf")
 
     # ---- Within-segment correlation distributions ----
-    corr_cols_within = ['corr_energy_deltavcw', 'corr_f0_flowcw', 'corr_energy_flowcw']
+    corr_cols_within = ['corr_level_deltavcw', 'corr_f0_flowcw', 'corr_level_flowcw']
     available_within = [c for c in corr_cols_within if c in summary_df.columns]
     if available_within:
         fig, axes = plt.subplots(1, len(available_within), figsize=(6 * len(available_within), 5))
@@ -320,16 +350,16 @@ def run_time_resolved(paired_dir, output_dir, max_subjects=10):
                 continue
 
             r_energy_vcw = compute_sliding_correlation(
-                df['energy'].values, df['delta_vcw'].values, window_frames=33)
+                df['level_db'].values, df['delta_vcw'].values, window_frames=33)
             all_energy_vcw_corrs.append({
                 'subject': sid, 'task': task, 'r_values': r_energy_vcw, 'time': df['time'].values})
 
             if processed < max_subjects:
                 fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 8), sharex=True)
-                ax1.plot(df['time'], df['energy'], color='steelblue', alpha=0.7, label='Energy')
+                ax1.plot(df['time'], df['level_db'], color='steelblue', alpha=0.7, label='Signal level (dB)')
                 ax1b = ax1.twinx()
                 ax1b.plot(df['time'], df['delta_vcw'], color='coral', alpha=0.7, label='dVcw')
-                ax1.set_ylabel('Energy', color='steelblue')
+                ax1.set_ylabel('Signal level (dB, relative)', color='steelblue')
                 ax1b.set_ylabel('dVcw (L)', color='coral')
                 ax1.set_title(f'{sid} - {task}: Time-Resolved Correlation')
                 ax1.legend(loc='upper left')
@@ -341,7 +371,7 @@ def run_time_resolved(paired_dir, output_dir, max_subjects=10):
                 ax2.set_ylabel('Pearson r (0.5s window)')
                 ax2.set_xlabel('Time (s)')
                 ax2.set_ylim(-1, 1)
-                ax2.set_title('Sliding Energy vs dVcw Correlation')
+                ax2.set_title('Sliding signal level vs dVcw correlation')
                 plt.tight_layout()
                 fig.savefig(tr_dir / f"{sid}_{task}_time_resolved.pdf", bbox_inches='tight')
                 plt.close(fig)
@@ -358,9 +388,9 @@ def run_time_resolved(paired_dir, output_dir, max_subjects=10):
         ax.hist(mean_rs, bins=15, edgecolor='black', alpha=0.7, color='purple')
         ax.axvline(np.median(mean_rs), color='red', linestyle='--',
                    label=f'median={np.median(mean_rs):.3f}')
-        ax.set_xlabel('Mean sliding r (Energy vs dVcw)')
+        ax.set_xlabel('Mean sliding r (signal level vs dVcw)')
         ax.set_ylabel('Count')
-        ax.set_title('Distribution of Time-Resolved Energy-Volume Coupling\n(sustained tasks, 0.5s window)')
+        ax.set_title('Distribution of time-resolved level-volume coupling\n(sustained tasks, 0.5s window)')
         ax.legend()
         plt.tight_layout()
         fig.savefig(output_dir / "time_resolved_aggregate.pdf", bbox_inches='tight')
@@ -392,48 +422,24 @@ def run_frc_analysis(paired_dir, output_dir):
             if task not in frc_tasks:
                 continue
 
-            dcw = df['delta_vcw'].values
-            peak_idx = np.argmax(dcw)
-            post_peak = dcw[peak_idx:]
-            descending_crossings = np.where((post_peak[:-1] > 0) & (post_peak[1:] <= 0))[0]
-
-            if len(descending_crossings) > 0:
-                cross_idx = peak_idx + descending_crossings[0]
-            else:
-                cross_idx = peak_idx + len(post_peak) // 2
-                if cross_idx >= len(df) - 20:
-                    continue
-
-            above = df.iloc[:cross_idx]
-            below = df.iloc[cross_idx:]
-            if len(above) < 20 or len(below) < 20:
+            # Genuine FRC (vcw through the baseline resting volume) when the phonation
+            # crosses it, else the onset-referenced midpoint proxy -- same splitter as nb04.
+            split = split_segment_at_frc(df)
+            if split is None:
+                continue
+            above, below, method = split
+            feats = compute_segment_features(above, below)
+            if feats is None:
                 continue
 
-            above_v = above[above['voiced'] == 1.0]
-            below_v = below[below['voiced'] == 1.0]
-            if len(above_v) < 10 or len(below_v) < 10:
-                continue
-
-            result = {
-                'subject_id': sid, 'task': task,
-                'frc_cross_time': df['time'].iloc[cross_idx],
-                'duration_above': len(above) * 0.015,
-                'duration_below': len(below) * 0.015,
-                'f0_above': np.nanmean(above_v['f0']),
-                'energy_above': above_v['energy'].mean(),
-                'spectral_centroid_above': above_v['spectral_centroid'].mean(),
-                'f0_below': np.nanmean(below_v['f0']),
-                'energy_below': below_v['energy'].mean(),
-                'spectral_centroid_below': below_v['spectral_centroid'].mean(),
-                'flow_cw_above': above['flow_cw'].mean(),
-                'flow_cw_below': below['flow_cw'].mean(),
-                'pct_rc_above': above['pct_rc'].mean(),
-                'pct_rc_below': below['pct_rc'].mean(),
-            }
-            result['f0_shift'] = result['f0_below'] - result['f0_above']
-            result['energy_shift'] = result['energy_below'] - result['energy_above']
-            result['pct_rc_shift'] = result['pct_rc_below'] - result['pct_rc_above']
-            result['flow_shift'] = result['flow_cw_below'] - result['flow_cw_above']
+            result = {'subject_id': sid, 'task': task, 'frc_method': method,
+                      'frc_cross_time': float(below['time'].iloc[0]),
+                      'duration_above': float(above['time'].iloc[-1] - above['time'].iloc[0]),
+                      'duration_below': float(below['time'].iloc[-1] - below['time'].iloc[0]),
+                      **feats}
+            for f, _ in FRC_SHIFT_FEATURES:
+                if f'{f}_above' in feats:
+                    result[f'{f}_shift'] = feats[f'{f}_below'] - feats[f'{f}_above']
             frc_results.append(result)
         except Exception as e:
             logger.warning(f"  FRC analysis failed for {h5.name}: {e}")
@@ -447,13 +453,11 @@ def run_frc_analysis(paired_dir, output_dir):
     print(f"  Analyzed {len(frc_df)} segments from {frc_df['subject_id'].nunique()} subjects")
 
     # ---- Shift histograms ----
-    shift_cols = [
-        ('f0_shift', 'F0 shift (Hz)', 'Below-Above FRC'),
-        ('energy_shift', 'Energy shift', 'Below-Above FRC'),
-        ('pct_rc_shift', '%RC shift', 'Below-Above FRC'),
-        ('flow_shift', 'Flow shift (L/s)', 'Below-Above FRC'),
-    ]
-    fig, axes = plt.subplots(2, 2, figsize=(12, 10))
+    shift_cols = [(f'{f}_shift', f'{lab} shift', 'Below-Above FRC') for f, lab in FRC_SHIFT_FEATURES
+                  if f'{f}_shift' in frc_df.columns]
+    fig, axes = plt.subplots(2, 3, figsize=(17, 10))
+    for ax in axes.flatten()[len(shift_cols):]:
+        ax.set_visible(False)
     for idx, (col, ylabel, xlabel) in enumerate(shift_cols):
         ax = axes.flatten()[idx]
         data = frc_df[col].dropna()
@@ -478,11 +482,12 @@ def run_frc_analysis(paired_dir, output_dir):
     print("  Saved: frc_shifts.pdf")
 
     # ---- Paired scatter ----
-    fig, axes = plt.subplots(1, 3, figsize=(15, 5))
+    fig, axes = plt.subplots(1, 4, figsize=(20, 5))
     for ax, (a_col, b_col, label) in zip(axes, [
         ('f0_above', 'f0_below', 'F0 (Hz)'),
-        ('energy_above', 'energy_below', 'Energy'),
-        ('pct_rc_above', 'pct_rc_below', '%RC'),
+        ('level_db_above', 'level_db_below', 'Signal level (dB)'),
+        ('pct_rc_above', 'pct_rc_below', 'Rib-cage volume share'),
+        ('rc_contrib_above', 'rc_contrib_below', '%RC (Zocco)'),
     ]):
         valid = frc_df[[a_col, b_col]].dropna()
         ax.scatter(valid[a_col], valid[b_col], alpha=0.6, s=30, color='teal')
@@ -527,9 +532,7 @@ def run_sex_stratified(summary_df, meta_df, output_dir):
         print("  Not enough data in each group - skipping")
         return
 
-    audio_cols = ['f0_mean', 'f0_std', 'energy_mean', 'energy_std', 'spectral_centroid_mean']
-    oep_cols = ['delta_vcw_range', 'flow_cw_mean', 'flow_cw_std', 'pct_rc_mean', 'pct_rc_std']
-    all_cols = audio_cols + oep_cols
+    all_cols = AUDIO_SUMMARY_COLS + OEP_SUMMARY_COLS
     available = [c for c in all_cols if c in merged.columns]
 
     # ---- Side-by-side heatmaps ----
@@ -556,10 +559,10 @@ def run_sex_stratified(summary_df, meta_df, output_dir):
 
     # ---- Key scatter plots colored by sex ----
     scatter_pairs = [
-        ('flow_cw_mean', 'f0_mean', 'Mean Flow vs Mean F0'),
-        ('delta_vcw_range', 'energy_mean', 'Volume Excursion vs Mean Energy'),
-        ('pct_rc_mean', 'f0_mean', 'Mean %RC vs Mean F0'),
-        ('flow_cw_std', 'f0_std', 'Flow Variability vs F0 Variability'),
+        ('flow_cw_mean', 'f0_mean', 'Mean flow vs mean F0'),
+        ('delta_vcw_range', 'level_slope_db_s', 'Volume excursion vs signal-level decline'),
+        ('rc_contrib_exp', 'f0_mean', '%RC (Zocco) vs mean F0'),
+        ('flow_cw_std', 'f0_std', 'Flow variability vs F0 variability'),
     ]
 
     fig, axes = plt.subplots(2, 2, figsize=(14, 12))
@@ -595,8 +598,8 @@ def run_sex_stratified(summary_df, meta_df, output_dir):
 
     partial_pairs = [
         ('f0_mean', 'flow_cw_mean'),
-        ('f0_mean', 'pct_rc_mean'),
-        ('energy_mean', 'delta_vcw_range'),
+        ('f0_mean', 'rc_contrib_exp'),
+        ('level_slope_db_s', 'delta_vcw_range'),
     ]
 
     partial_results = []
@@ -693,9 +696,9 @@ def run_lag_analysis(paired_dir, output_dir):
             if len(voiced) < 50:
                 continue
 
-            # Flow -> Energy lag
+            # Flow -> signal level lag
             lags_s, xcorr_fe, peak_lag_fe, peak_r_fe = compute_xcorr_lag(
-                voiced['flow_cw'].values, voiced['energy'].values,
+                voiced['flow_cw'].values, voiced['level_db'].values,
                 max_lag_frames=max_lag_frames, fps=fps)
 
             # Flow -> F0 lag
@@ -746,7 +749,7 @@ def run_lag_analysis(paired_dir, output_dir):
                    label=f'peak lag = {lags_sec[peak_idx]*1000:.0f} ms')
         ax1.set_xlabel('Lag (s) [negative = flow leads]')
         ax1.set_ylabel('Cross-correlation')
-        ax1.set_title('Flow CW vs Energy')
+        ax1.set_title('Flow CW vs signal level')
         ax1.legend()
 
     if all_xcorr_flow_f0:
@@ -780,7 +783,7 @@ def run_lag_analysis(paired_dir, output_dir):
     ax1.axvline(0, color='gray', linestyle='--', alpha=0.5)
     ax1.set_xlabel('Peak lag (ms)')
     ax1.set_ylabel('Count')
-    ax1.set_title('Flow -> Energy: Peak Lag Distribution')
+    ax1.set_title('Flow -> signal level: peak lag distribution')
     ax1.legend()
 
     data_ff = lag_df['lag_flow_f0_sec'].dropna() * 1000
@@ -837,7 +840,14 @@ def run_breath_group_analysis(paired_dir, output_dir):
             if len(peaks) < 2:
                 continue
 
-            # Each breath group: from one peak to the next
+            # References of THIS recording: breath groups are compared to the reader's
+            # own median pitch and signal level (pooling raw Hz / dB across readers would
+            # mix voices and recording gains).
+            v_all = df[df['voiced'] == 1.0]
+            ref_f0 = np.nanmedian(v_all['f0'])
+            ref_level = np.nanmedian(v_all['level_db'])
+
+            # Each breath group: from one inspiratory peak to the next
             for bg_idx in range(len(peaks) - 1):
                 start = peaks[bg_idx]
                 end = peaks[bg_idx + 1]
@@ -850,6 +860,10 @@ def run_breath_group_analysis(paired_dir, output_dir):
                 if len(voiced_bg) < 10:
                     continue
 
+                # expiratory part of the group: inspiratory peak -> lowest volume
+                trough = start + int(np.argmin(dcw_smooth[start:end]))
+                exp_part = df.iloc[start:trough + 1]
+
                 bg_results.append({
                     'subject_id': sid,
                     'breath_group': bg_idx + 1,
@@ -858,10 +872,15 @@ def run_breath_group_analysis(paired_dir, output_dir):
                     'duration_sec': (end - start) * 0.015,
                     'n_voiced': len(voiced_bg),
                     'f0_mean': np.nanmean(voiced_bg['f0']),
-                    'energy_mean': voiced_bg['energy'].mean(),
-                    'delta_vcw_used': bg['delta_vcw'].iloc[0] - bg['delta_vcw'].iloc[-1],
+                    'f0_rel_st': 12 * np.log2(np.nanmean(voiced_bg['f0']) / ref_f0),
+                    'level_rel_db': voiced_bg['level_db'].mean() - ref_level,
+                    # volume exhaled in the group: inspiratory peak -> lowest point
+                    # (peak-to-next-peak would be ~0 L: both peaks sit at similar volumes)
+                    'delta_vcw_used': float(dcw_smooth[start] - dcw_smooth[trough]),
                     'flow_cw_mean': bg['flow_cw'].mean(),
                     'pct_rc_mean': bg['pct_rc'].mean(),
+                    'rc_contrib': phase_rc_contribution(exp_part['vrc'].values,
+                                                        exp_part['vcw'].values),
                 })
 
         except Exception as e:
@@ -879,10 +898,10 @@ def run_breath_group_analysis(paired_dir, output_dir):
     fig, axes = plt.subplots(2, 2, figsize=(14, 10))
 
     plot_cols = [
-        ('bg_position', 'f0_mean', 'F0 (Hz)', 'F0 Evolution Across Reading'),
-        ('bg_position', 'energy_mean', 'Energy', 'Energy Evolution Across Reading'),
-        ('bg_position', 'delta_vcw_used', 'Volume Used (L)', 'Volume Per Breath Group'),
-        ('bg_position', 'pct_rc_mean', '%RC', '%RC Evolution Across Reading'),
+        ('bg_position', 'f0_rel_st', 'F0 (semitones re reader median)', 'F0 across the reading'),
+        ('bg_position', 'level_rel_db', 'Signal level (dB re reader median)', 'Signal level across the reading'),
+        ('bg_position', 'delta_vcw_used', 'Volume used (L)', 'Volume per breath group'),
+        ('bg_position', 'rc_contrib', '%RC (Zocco)', '%RC across the reading'),
     ]
 
     for idx, (x_col, y_col, ylabel, title) in enumerate(plot_cols):
@@ -918,7 +937,7 @@ def run_breath_group_analysis(paired_dir, output_dir):
     print("  Saved: breath_group_evolution.pdf")
 
     # ---- Within breath-group correlation ----
-    bg_corr_cols = ['f0_mean', 'energy_mean', 'delta_vcw_used', 'flow_cw_mean', 'pct_rc_mean', 'duration_sec']
+    bg_corr_cols = ['f0_rel_st', 'level_rel_db', 'delta_vcw_used', 'flow_cw_mean', 'rc_contrib', 'duration_sec']
     bg_available = [c for c in bg_corr_cols if c in bg_df.columns]
     bg_corr_data = bg_df[bg_available].dropna()
 
@@ -965,8 +984,9 @@ def run_mfcc_analysis(paired_dir, output_dir):
                 continue
 
             # Find MFCC columns
-            mfcc_cols = [c for c in voiced.columns if c.startswith('mfcc_')]
-            oep_targets = ['flow_cw', 'delta_vcw', 'pct_rc']
+            mfcc_cols = sorted([c for c in voiced.columns if c.startswith('mfcc_')],
+                               key=lambda c: int(c.split('_')[1]))
+            oep_targets = MFCC_OEP_TARGETS
 
             for oep_col in oep_targets:
                 for mfcc_col in mfcc_cols[:8]:  # first 8 MFCCs
@@ -992,7 +1012,7 @@ def run_mfcc_analysis(paired_dir, output_dir):
     print(f"  Computed {len(mfcc_df)} MFCC-OEP correlations")
 
     # ---- Mean correlation heatmap: MFCC x OEP feature ----
-    oep_targets = ['flow_cw', 'delta_vcw', 'pct_rc']
+    oep_targets = MFCC_OEP_TARGETS
     mfcc_labels = sorted(mfcc_df['mfcc'].unique(), key=lambda x: int(x.split('_')[1]))[:8]
 
     for task_type in ['sustained', 'speech', 'all']:
@@ -1026,7 +1046,7 @@ def run_mfcc_analysis(paired_dir, output_dir):
         print(f"  Saved: mfcc_oep_heatmap_{task_type}.pdf")
 
     # ---- Distribution of r-values per MFCC ----
-    fig, axes = plt.subplots(1, 3, figsize=(18, 5))
+    fig, axes = plt.subplots(1, len(oep_targets), figsize=(6 * len(oep_targets), 5))
     for ax, oep_col in zip(axes, oep_targets):
         sub = mfcc_df[mfcc_df['oep_feature'] == oep_col]
         data_pivot = []
@@ -1071,9 +1091,9 @@ def write_report(summary_df, frc_df, lag_df, bg_df, mfcc_df, meta_df, output_dir
         f.write("WITHIN-SEGMENT CORRELATIONS (per recording)\n")
         f.write("-" * 40 + "\n")
         for col, label in [
-            ('corr_energy_deltavcw', 'Energy vs dVcw'),
+            ('corr_level_deltavcw', 'Signal level vs dVcw'),
             ('corr_f0_flowcw', 'F0 vs Flow CW'),
-            ('corr_energy_flowcw', 'Energy vs Flow CW'),
+            ('corr_level_flowcw', 'Signal level vs Flow CW'),
         ]:
             if col in summary_df.columns:
                 data = summary_df[col].dropna()
@@ -1087,12 +1107,18 @@ def write_report(summary_df, frc_df, lag_df, bg_df, mfcc_df, meta_df, output_dir
         if frc_df is not None and len(frc_df) > 0:
             f.write("\nFRC CROSSING ANALYSIS\n")
             f.write("-" * 40 + "\n")
-            f.write(f"  Segments with FRC crossing: {len(frc_df)}\n\n")
+            f.write(f"  Segments with FRC split: {len(frc_df)} "
+                    f"({(frc_df.get('frc_method') == 'genuine').sum()} genuine crossings)\n")
+            f.write("  NOTE: in a sustained vowel 'below FRC' is also 'later in the breath';\n"
+                    "  see analyze_l3_stratified.py frc_split_control.csv for the control.\n\n")
             for col, label in [
-                ('f0_shift', 'F0 shift (Below-Above)'),
-                ('energy_shift', 'Energy shift'),
-                ('pct_rc_shift', '%RC shift'),
+                ('f0_shift', 'F0 shift (Below-Above, Hz)'),
+                ('level_db_shift', 'Signal level shift (dB)'),
+                ('pct_rc_shift', 'Rib-cage volume share shift'),
+                ('rc_contrib_shift', '%RC (Zocco) shift'),
             ]:
+                if col not in frc_df.columns:
+                    continue
                 data = frc_df[col].dropna()
                 f.write(f"  {label}:\n")
                 f.write(f"    median = {data.median():.4f}\n")
@@ -1121,7 +1147,7 @@ def write_report(summary_df, frc_df, lag_df, bg_df, mfcc_df, meta_df, output_dir
             f.write("\nCROSS-CORRELATION LAG ANALYSIS\n")
             f.write("-" * 40 + "\n")
             for col, label in [
-                ('lag_flow_energy_sec', 'Flow -> Energy peak lag'),
+                ('lag_flow_energy_sec', 'Flow -> signal level peak lag'),
                 ('lag_flow_f0_sec', 'Flow -> F0 peak lag'),
             ]:
                 data = lag_df[col].dropna() * 1000  # to ms

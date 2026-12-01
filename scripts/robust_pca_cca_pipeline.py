@@ -56,7 +56,9 @@ class Config:
 
 
 TASK_CATEGORIES = {
-    "SUSTAINED": {"a", "a_2", "a_3", "a_7", "r"},
+    # a_7 (A-GLIDE) is a volitional pitch glissando, not sustained phonation
+    # (project convention since 2026-06-13); it is left out of SUSTAINED.
+    "SUSTAINED": {"a", "a_2", "a_3", "r"},
     "SPEECH": {"f_1", "f_2", "f_3", "f_4", "f_5", "testo"},
     "VOWEL": {"a", "e", "i", "o", "u"},
 }
@@ -824,7 +826,7 @@ def main() -> None:
             )
             ax.set_title(f"Demographic groups - {batch_name} / {category_name}")
             ax.set_xlabel("Demographic group")
-            ax.set_ylabel("Mean CV canonical correlation")
+            ax.set_ylabel("In-sample canonical correlation (full fit)")
             plt.tight_layout()
             fig.savefig(fig_dir / f"Demographic_Groups_{batch_name}_{category_name}.pdf", bbox_inches="tight")
             plt.close(fig)

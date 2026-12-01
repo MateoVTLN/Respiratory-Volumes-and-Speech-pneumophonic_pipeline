@@ -2,20 +2,20 @@
 """
 M2 Summary Plots — Demographic Story (Feedback #1, visualization layer)
 ========================================================================
-
 Generates two summary plots that visualize the demographic structure
 surfaced by analyze_l3_stratified.py:
 
   1) cohen_d_comparison.pdf
-        Grouped bar chart of Cohen's d for F0 and %RC shifts across the
-        9 strata (All / Male / Female / Young / Elder / YM / YF / EM / EF),
-        with Cohen's qualitative bins as horizontal reference lines.
+        Grouped bar chart of Cohen's d (below - above FRC) for F0, signal level,
+        rib-cage volume share and %RC (Zocco) across the 9 strata
+        (All / Male / Female / Young / Elder / YM / YF / EM / EF), with Cohen's
+        qualitative bins as reference lines. A large d is NOT by itself an FRC
+        effect: compare with frc_split_control.csv (shuffled-crossing null).
         Reads from: frc_stratified_summary.xlsx
 
   2) orthogonality_f0_vs_pctrc.pdf
-        Scatter plot of per-segment F0 shift (x) vs %RC shift (y),
-        coloured by demographic group, with reference lines at zero on
-        both axes. Each point is one sustained-phonation segment.
+        Scatter of per-segment F0 shift (x) vs %RC (Zocco) shift (y),
+        coloured by demographic group. Each point is one sustained vowel.
         Reads from: frc_per_segment.csv
 
 Both inputs are produced automatically by analyze_l3_stratified.py.
@@ -45,9 +45,15 @@ DEMO_COLORS = {
 # Plot 1: Cohen's d comparison across strata
 # ---------------------------------------------------------------------------
 
+D_FEATURES = [('f0', 'F0', '#4c72b0'),
+              ('level_db', 'signal level', '#55a868'),
+              ('pct_rc', 'rib-cage volume share', '#dd8452'),
+              ('rc_contrib', '%RC (Zocco)', '#8172b3')]
+
+
 def plot_cohen_d_comparison(summary_xlsx: Path, output_path: Path) -> None:
     """
-    Grouped bar chart: Cohen's d for F0 and %RC shifts across 9 strata.
+    Grouped bar chart: Cohen's d (below - above FRC) per feature across 9 strata.
     Error bars are bootstrap 95% CIs (already in the summary file).
     """
     df = pd.read_excel(summary_xlsx)
@@ -56,13 +62,11 @@ def plot_cohen_d_comparison(summary_xlsx: Path, output_path: Path) -> None:
         sub = df[df['feature'] == feature].set_index('stratum')
         return sub.reindex(STRATA_ORDER)
 
-    f0 = _aligned('f0')
-    rc = _aligned('pct_rc')
-
+    feats = [(f, lab, col) for f, lab, col in D_FEATURES if (df['feature'] == f).any()]
     x = np.arange(len(STRATA_ORDER))
-    width = 0.36
+    width = 0.8 / max(1, len(feats))
 
-    fig, ax = plt.subplots(figsize=(12, 6))
+    fig, ax = plt.subplots(figsize=(13, 6))
 
     # Asymmetric error bars from the bootstrap CI
     def _yerr(sub: pd.DataFrame) -> np.ndarray:
@@ -71,16 +75,15 @@ def plot_cohen_d_comparison(summary_xlsx: Path, output_path: Path) -> None:
             sub['cohen_d_ci_hi'] - sub['cohen_d'],
         ])
 
-    ax.bar(x - width/2, f0['cohen_d'], width, yerr=_yerr(f0),
-           label='F0 shift', color='#4c72b0', alpha=0.88,
-           capsize=3.5, error_kw={'lw': 1.0})
-    ax.bar(x + width/2, rc['cohen_d'], width, yerr=_yerr(rc),
-           label='%RC shift', color='#dd8452', alpha=0.88,
-           capsize=3.5, error_kw={'lw': 1.0})
+    for k, (f, lab, col) in enumerate(feats):
+        sub = _aligned(f)
+        ax.bar(x - 0.4 + width * (k + 0.5), sub['cohen_d'], width, yerr=_yerr(sub),
+               label=lab, color=col, alpha=0.88, capsize=3, error_kw={'lw': 1.0})
 
-    # Cohen's qualitative bins
+    # Cohen's qualitative bins (both signs)
     for d_val, label in [(0.2, 'small'), (0.5, 'medium'), (0.8, 'large')]:
-        ax.axhline(d_val, color='gray', linestyle=':', alpha=0.55, linewidth=0.9)
+        for sgn in (1, -1):
+            ax.axhline(sgn * d_val, color='gray', linestyle=':', alpha=0.55, linewidth=0.9)
         ax.text(len(x) - 0.4, d_val + 0.015, label, fontsize=8.5,
                 color='dimgray', ha='left', va='bottom')
 
@@ -88,17 +91,15 @@ def plot_cohen_d_comparison(summary_xlsx: Path, output_path: Path) -> None:
     ax.set_xticks(x)
     ax.set_xticklabels(STRATA_ORDER)
     ax.set_ylabel("Cohen's d  (shift below − above FRC)")
-    ax.set_title(
-        "Standardized effect size by demographic stratum\n"
-        "F0 shift is age-modulated; %RC shift is sex-modulated",
-        fontsize=11.5,
-    )
-    ax.legend(loc='upper left', frameon=False)
+    ax.set_title("Standardized shift across the FRC split, by demographic stratum\n"
+                 "(sustained /a/; compare with the shuffled-split control)", fontsize=11.5)
+    ax.legend(loc='upper left', frameon=False, ncol=2)
     ax.grid(axis='y', alpha=0.3)
     ax.set_axisbelow(True)
 
     # Annotate n_segments under each tick label
-    n_text = [f"n={int(f0.loc[s, 'n_segments'])}" if not pd.isna(f0.loc[s, 'n_segments'])
+    ref = _aligned(feats[0][0])
+    n_text = [f"n={int(ref.loc[s, 'n_segments'])}" if not pd.isna(ref.loc[s, 'n_segments'])
               else "" for s in STRATA_ORDER]
     for xi, txt in zip(x, n_text):
         ax.text(xi, ax.get_ylim()[0] - 0.06, txt,
@@ -118,13 +119,14 @@ def plot_orthogonality_scatter(per_segment_csv: Path, output_path: Path) -> None
     """
     Each point is one sustained-phonation segment.
     x: F0 shift (below − above FRC), Hz
-    y: %RC shift (below − above FRC), percentage points
+    y: %RC (Zocco) shift (below − above FRC), percentage points
     Colour: demographic group (YM/YF/EM/EF).
     """
     df = pd.read_csv(per_segment_csv)
     df = df.dropna(subset=['demographic'])
     df['f0_shift'] = df['f0_below'] - df['f0_above']
-    df['pct_rc_shift_pp'] = (df['pct_rc_below'] - df['pct_rc_above']) * 100
+    rc = 'rc_contrib' if 'rc_contrib_below' in df.columns else 'pct_rc'
+    df['pct_rc_shift_pp'] = (df[f'{rc}_below'] - df[f'{rc}_above']) * 100
     df = df.dropna(subset=['f0_shift', 'pct_rc_shift_pp'])
 
     fig, ax = plt.subplots(figsize=(9, 7))
@@ -153,20 +155,11 @@ def plot_orthogonality_scatter(per_segment_csv: Path, output_path: Path) -> None
     ax.axhline(0, color='gray', linestyle='--', alpha=0.6, linewidth=1)
     ax.axvline(0, color='gray', linestyle='--', alpha=0.6, linewidth=1)
 
-    # Quadrant labels
-    xlim = ax.get_xlim()
-    ylim = ax.get_ylim()
-    ax.text(xlim[1] * 0.97, ylim[1] * 0.97,
-            'F0 ↑  &  %RC ↑\n(expected FRC dissociation)',
-            ha='right', va='top', fontsize=9, color='dimgray',
-            bbox=dict(boxstyle='round,pad=0.4', facecolor='white',
-                      edgecolor='lightgray', alpha=0.85))
-
     ax.set_xlabel('F0 shift below FRC  (Hz)')
-    ax.set_ylabel('%RC shift below FRC  (percentage points)')
+    ax.set_ylabel('%RC (Zocco) shift below FRC  (percentage points)')
     ax.set_title(
-        "FRC dissociation: F0 shift vs %RC shift by demographic\n"
-        "(each point = one sustained-phonation segment; X = group median)",
+        "F0 shift vs %RC shift across the FRC split, by demographic\n"
+        "(each point = one sustained vowel; X = group median)",
         fontsize=11.5,
     )
     ax.legend(title='Demographic', loc='upper left', frameon=True)

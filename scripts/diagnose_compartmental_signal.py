@@ -114,7 +114,7 @@ def load_metadata(path: Path) -> pd.DataFrame:
 
 
 def detect_feature_columns(df: pd.DataFrame) -> List[str]:
-    base = [c for c in ('f0', 'energy', 'spectral_centroid') if c in df.columns]
+    base = [c for c in ('f0', 'level_db', 'energy', 'spectral_centroid') if c in df.columns]
     mfcc = sorted([c for c in df.columns if c.lower().startswith('mfcc')],
                   key=lambda s: int(''.join(ch for ch in s if ch.isdigit()) or -1))
     return base + mfcc
@@ -142,6 +142,8 @@ def build_frame_dataset(paired_dir: Path, metadata: pd.DataFrame,
         if len(df) == 0:
             continue
         sub = df[keep].copy()
+        if target in ('rc_contrib', 'ab_contrib'):   # same clipping as the regression script
+            sub[target] = sub[target].clip(-0.5, 1.5)
         sub['subject_id'] = str(sid)
         sub['task'] = task
         # preserve frame order within recording for blocked CV
@@ -374,7 +376,8 @@ def main() -> None:
     parser.add_argument('--paired-dir', type=Path, required=True)
     parser.add_argument('--metadata', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
-    parser.add_argument('--target', type=str, default='pct_rc')
+    parser.add_argument('--target', type=str, default='rc_contrib',
+                        help="rc_contrib (Zocco %%RC, default) or pct_rc (rib-cage volume share)")
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
 

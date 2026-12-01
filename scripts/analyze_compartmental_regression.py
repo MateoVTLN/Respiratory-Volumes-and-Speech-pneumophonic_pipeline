@@ -46,8 +46,14 @@ Usage:
     python scripts/analyze_compartmental_regression.py \\
         --paired-dir data_target/healthy_subjects/paired \\
         --metadata   data_root/healthy_subjects/subjects_metadata.csv \\
-        --output-dir results/M3_compartmental \\
-        --target pct_rc
+        --output-dir data_target/healthy_subjects/M3_compartmental \\
+        --target rc_contrib
+
+Targets (paired corpus feature version 2):
+  rc_contrib  Zocco's %RC: rib-cage share of the airflow, frame by frame (default).
+              Clipped to [-0.5, 1.5] here (about 2 % of frames, near flow reversals,
+              are outside: the ratio of two small flows is noise there).
+  pct_rc      rib-cage VOLUME share Vrc/Vcw (absolute volumes), the June 2026 target.
 
 Requires scikit-learn (pip install scikit-learn).
 
@@ -141,12 +147,20 @@ def assign_demographic(df: pd.DataFrame, age_threshold: int = 55) -> pd.DataFram
 # Feature-column detection
 # ---------------------------------------------------------------------------
 
+RC_CLIP = (-0.5, 1.5)   # plausible range for the frame-level rib-cage contribution
+
+
+def clip_target(series: pd.Series, target: str) -> pd.Series:
+    """Clip the frame-level rc_contrib to its plausible range (other targets untouched)."""
+    return series.clip(*RC_CLIP) if target in ('rc_contrib', 'ab_contrib') else series
+
+
 def detect_feature_columns(df: pd.DataFrame) -> List[str]:
     """
-    Audio feature columns to use as predictors. Always uses f0, energy,
-    spectral_centroid when present, plus every mfcc_* column found.
+    Audio feature columns to use as predictors: f0, signal level (level_db),
+    frame energy, spectral centroid when present, plus every mfcc_* column found.
     """
-    base = [c for c in ('f0', 'energy', 'spectral_centroid') if c in df.columns]
+    base = [c for c in ('f0', 'level_db', 'energy', 'spectral_centroid') if c in df.columns]
     mfcc = sorted([c for c in df.columns if c.lower().startswith('mfcc')],
                   key=lambda s: int(''.join(ch for ch in s if ch.isdigit()) or -1))
     feats = base + mfcc
@@ -199,6 +213,7 @@ def build_frame_dataset(
             continue
 
         sub = df[keep_cols].copy()
+        sub[target] = clip_target(sub[target], target)
         sub['subject_id'] = str(subject_id)
         sub['task'] = task
         rows.append(sub)
@@ -525,8 +540,8 @@ def main() -> None:
     parser.add_argument('--paired-dir', type=Path, required=True)
     parser.add_argument('--metadata', type=Path, required=True)
     parser.add_argument('--output-dir', type=Path, required=True)
-    parser.add_argument('--target', type=str, default='pct_rc',
-                        help="Respiratory target to predict (default: pct_rc)")
+    parser.add_argument('--target', type=str, default='rc_contrib',
+                        help="Respiratory target: rc_contrib (Zocco %%RC, default) or pct_rc (volume share)")
     parser.add_argument('--age-threshold', type=int, default=55)
     args = parser.parse_args()
 

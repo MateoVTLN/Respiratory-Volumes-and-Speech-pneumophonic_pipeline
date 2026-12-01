@@ -11,13 +11,16 @@ extraction, motivated by the project's critical-reading pass:
 
 2. LTAS spectrum slope (Sundberg, Gu, Huang & Huang, J. Voice 2012) — linear
    regression slope of the long-term average spectrum on a log-frequency axis,
-   computed in the 700-6000 Hz band, reported in dB/octave. Tracks the
-   relationship between loudness and high-frequency content.
+   computed in the 700-6000 Hz band, reported in dB/octave. Describes the
+   spectral tilt (how fast energy falls with frequency); in Sundberg's data it
+   follows the sound level, which our recordings do not measure (no calibration
+   tone, so levels are relative to each file).
 
-3. Vibrato rate and depth (Sundberg et al. 2012) — peak frequency and modulation
-   depth extracted from the F0 contour's own spectrum after detrending.
-   Vibrato is mechanically coupled to subglottal pressure oscillation, so it
-   is a strong candidate for OEP-flow correlation.
+3. Vibrato rate, extent and regularity (Sundberg et al. 2012) — peak frequency
+   and modulation depth extracted from the F0 contour's own spectrum after
+   detrending. Vibrato is generally attributed to periodic laryngeal muscle
+   activity; whether it has a respiratory component visible in OEP flow is an
+   open, exploratory question.
 
 4. Formant-aware band HNR (Ikuma, McWhorter, Oral & Kunduk, J. Voice 2025) —
    Harmonics-to-noise ratio computed within F1 and F2 formant bands, computed
@@ -80,8 +83,8 @@ class SingerAcousticFeatures:
 
     # Sundberg 2012 — vibrato
     vibrato_rate_hz: float = np.nan               # F0-contour modulation freq
-    vibrato_extent_cents: float = np.nan          # F0 peak-to-peak in cents
-    vibrato_regularity: float = np.nan            # spectral peak prominence
+    vibrato_extent_cents: float = np.nan          # typical F0 peak-to-peak in cents
+    vibrato_regularity: float = np.nan            # share of 3-8 Hz modulation power in the vibrato peak
 
     # Ikuma 2025 — formant-aware HNR
     hnr_f1_band_db: float = np.nan
@@ -179,15 +182,34 @@ def compute_ltas_slope(
     sr: int,
     lo: float = 700.0,
     hi: float = 6000.0,
+    f0_hz: Optional[float] = None,
+    bands_per_octave: int = 3,
 ) -> Tuple[float, float]:
     """
     Long-term average spectrum slope in dB/octave between `lo` and `hi`.
 
+    The Welch PSD is sampled at a few points, converted to dB and regressed on
+    log2(frequency). A fit on the raw 12 Hz bins is avoided: the PSD of one
+    sung note is mostly the valleys between harmonics (which vibrato fills
+    unevenly) and the top octave holds most of the bins. Two samplings:
+
+    * ``f0_hz`` given (recommended for a sung note or a sustained vowel): one
+      point per harmonic, the mean power density in the cell
+      [(k - 1/2) f0, (k + 1/2) f0). The cells tile the frequency axis, so the
+      vibrato smearing stays inside them and the slope follows the harmonic
+      envelope whatever the vibrato depth.
+    * ``f0_hz`` None: mean power density in 1/3-octave bands. Right for long,
+      pitch-varied material (an aria, a read text) and for noise (0 dB/octave
+      for white noise, -3 dB/octave for pink noise). On a single high note,
+      bands narrower than F0 can fall between two harmonics and vibrato spills
+      energy into them, so the slope then depends on the vibrato depth.
+
     Sundberg et al. (J. Voice 2012, p. 137 of issue) report that this slope
     decreases by ~0.2 dB/octave per dB of equivalent sound level in classical
     Peking opera singers. The same regression is one of the standard ways to
-    quantify spectral tilt in voice analysis and should track loudness in
-    your lyrical singer cohort.
+    quantify spectral tilt in voice analysis. It is expected to follow vocal
+    effort; without a calibration tone it can be compared between takes of the
+    same singer and session, not read as an absolute sound level.
 
     Returns
     -------
@@ -202,14 +224,28 @@ def compute_ltas_slope(
 
     freqs, psd = _welch_psd(audio, sr)
 
-    mask = (freqs >= lo) & (freqs <= hi) & (psd > 0)
-    if mask.sum() < 10:
+    if f0_hz is not None and np.isfinite(f0_hz) and f0_hz > 0:
+        k = np.arange(int(np.ceil(lo / f0_hz)), int(np.floor(hi / f0_hz)) + 1)
+        k = k[k >= 1]
+        cells = [(kk * f0_hz - f0_hz / 2.0, kk * f0_hz + f0_hz / 2.0) for kk in k]
+    else:
+        n_bands = int(np.floor(np.log2(hi / lo) * bands_per_octave))
+        edges = lo * 2.0 ** (np.arange(n_bands + 1) / bands_per_octave)
+        cells = list(zip(edges[:-1], edges[1:]))
+    centres, levels = [], []
+    for a, b in cells:
+        m = (freqs >= a) & (freqs < b)
+        if m.sum() == 0:
+            continue
+        density = float(np.mean(psd[m]))
+        if density <= 0:
+            continue
+        centres.append(np.sqrt(a * b))
+        levels.append(10.0 * np.log10(density))
+    if len(centres) < 4:
         return np.nan, np.nan
 
-    log2_freq = np.log2(freqs[mask])
-    db = 10.0 * np.log10(psd[mask])
-
-    result = linregress(log2_freq, db)
+    result = linregress(np.log2(centres), levels)
     slope_db_per_octave = float(result.slope)
     r2 = float(result.rvalue ** 2)
     return slope_db_per_octave, r2
@@ -231,10 +267,11 @@ def compute_vibrato(
 
     The F0 contour is detrended (to remove the carrier pitch and any
     slow drift), converted to cents relative to its local mean, then the
-    power spectrum of the resulting modulation signal is computed. The
-    peak in the 3-8 Hz band is the vibrato rate; the peak-to-peak amplitude
-    of the modulation in cents is the extent; the spectral peak prominence
-    is a proxy for regularity.
+    power spectrum of the resulting modulation signal is computed (Welch,
+    zero-padded so the rate is not quantised to 1/duration). The peak in the
+    3-8 Hz band is the vibrato rate; the typical peak-to-peak amplitude of the
+    modulation in cents is the extent; the share of the 3-8 Hz modulation power
+    that lies in the vibrato peak is the regularity.
 
     Western classical singers typically vibrate at 5-6 Hz; Peking opera
     singers at ~3.5 Hz (Sundberg 2012). The 3-8 Hz search band covers
@@ -257,13 +294,17 @@ def compute_vibrato(
     rate : float
         Vibrato rate in Hz.
     extent_cents : float
-        Vibrato extent in cents, measured peak-to-peak on a bandpass-
-        filtered F0 contour around the detected rate. Sundberg-convention
-        peak-to-peak; divide by 2 if you want amplitude. Western classical
-        singing is typically 50-150 cents PP.
-    regularity : float in (0, 1)
-        Spectral peak prominence; 1.0 means a perfectly clean periodic
-        modulation, 0.0 means no peak above the background.
+        Typical vibrato extent in cents, peak-to-peak, on the F0 contour
+        band-passed around the detected rate: 2*sqrt(2) x its RMS, which equals
+        the peak-to-peak of a steady sinusoid and is not inflated by one large
+        excursion. Sundberg-convention peak-to-peak; divide by 2 if you want
+        amplitude. Western classical singing is typically 50-150 cents PP.
+    regularity : float in (0, 1]
+        Share of the 3-8 Hz modulation power inside the vibrato peak (its main
+        lobe: +/- 2 frequency bins of the un-padded analysis). About 1.0 for a
+        perfectly periodic vibrato whatever its exact rate; lower when the rate
+        wanders or the modulation is noisy. A modulation-free contour gives the
+        lobe's share of the band (about 0.2 to 0.35 depending on the length).
     """
     voiced = ~np.isnan(f0_hz) & (f0_hz > 0)
     if voiced.sum() < frame_rate_hz * 1.0:  # need at least 1 s of voicing
@@ -295,12 +336,16 @@ def compute_vibrato(
     if nperseg < 16:
         return np.nan, np.nan, np.nan
 
+    # Zero-padding (nfft > nperseg) refines the frequency grid, so the rate is
+    # not quantised to frame_rate/nperseg (0.4 Hz for a 2.5 s clip).
+    nfft = max(nperseg, 1024)
     freqs, psd = sp_signal.welch(
         cents,
         fs=frame_rate_hz,
         nperseg=nperseg,
         noverlap=nperseg // 2,
         window='hann',
+        nfft=nfft,
     )
 
     band = (freqs >= min_rate) & (freqs <= max_rate)
@@ -310,8 +355,8 @@ def compute_vibrato(
     peak_idx_in_band = np.argmax(psd[band])
     rate = float(freqs[band][peak_idx_in_band])
 
-    # Extent: peak-to-peak of the cents signal after bandpass to the
-    # detected vibrato band.
+    # Extent: typical peak-to-peak of the cents signal after bandpass to the
+    # detected vibrato band (2*sqrt(2) * RMS = peak-to-peak of a sinusoid).
     nyq = frame_rate_hz / 2.0
     lo = max(0.1, rate - 1.0) / nyq
     hi = min(0.99, (rate + 1.0) / nyq)
@@ -320,12 +365,16 @@ def compute_vibrato(
     else:
         b, a = sp_signal.butter(4, [lo, hi], btype='band')
         bandpassed = sp_signal.filtfilt(b, a, cents)
-        extent = float(np.ptp(bandpassed))
+        extent = float(2.0 * np.sqrt(2.0) * np.std(bandpassed))
 
-    # Regularity: peak-in-band power as fraction of total band power
-    peak_power = psd[band][peak_idx_in_band]
+    # Regularity: share of the band power inside the peak's main lobe. A Hann
+    # window spreads a pure sinusoid over +/- 2 bins of the un-padded analysis,
+    # so summing that lobe gives ~1 for a perfectly periodic vibrato whatever its
+    # exact rate (the bare peak bin gave 0.5-0.67 depending on bin alignment).
     total_power = psd[band].sum()
-    regularity = float(peak_power / total_power) if total_power > 0 else np.nan
+    half_lobe_hz = 2.0 * frame_rate_hz / nperseg
+    in_lobe = np.abs(freqs[band] - rate) <= half_lobe_hz
+    regularity = float(psd[band][in_lobe].sum() / total_power) if total_power > 0 else np.nan
 
     return rate, extent, regularity
 
@@ -432,7 +481,17 @@ def compute_singer_features(
     feats.singers_formant_ratio = ratio
     feats.singers_formant_db = ratio_db
 
-    slope, r2 = compute_ltas_slope(audio, sr)
+    # LTAS slope on harmonic cells when the pitch is steady (robust to vibrato depth):
+    # 10th-90th percentile of F0 within 2 semitones, which a deep vibrato still meets.
+    # Pitch-varied material (scales, phrases, arias) keeps the 1/3-octave bands.
+    f0_med = None
+    if f0_hz is not None:
+        voiced_f0 = np.asarray(f0_hz, dtype=float)
+        voiced_f0 = voiced_f0[np.isfinite(voiced_f0) & (voiced_f0 > 0)]
+        if voiced_f0.size and 1200.0 * np.log2(np.percentile(voiced_f0, 90)
+                                                / np.percentile(voiced_f0, 10)) <= 200.0:
+            f0_med = float(np.median(voiced_f0))
+    slope, r2 = compute_ltas_slope(audio, sr, f0_hz=f0_med)
     feats.ltas_slope_db_per_octave = slope
     feats.ltas_slope_r2 = r2
 
@@ -506,7 +565,7 @@ if __name__ == "__main__":
     print(f"Vibrato rate:            {feats.vibrato_rate_hz:.2f} Hz  "
           f"(expected 5.5 Hz)")
     print(f"Vibrato extent:          {feats.vibrato_extent_cents:.1f} cents  "
-          f"(expected ~60 cents)")
+          f"(expected ~120 cents peak-to-peak: +/-60 cents)")
     print(f"Vibrato regularity:      {feats.vibrato_regularity:.3f}")
     print(f"HNR F1 band:             {feats.hnr_f1_band_db:.2f} dB")
     print(f"HNR F2 band:             {feats.hnr_f2_band_db:.2f} dB")

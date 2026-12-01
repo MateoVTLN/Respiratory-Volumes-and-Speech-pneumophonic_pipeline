@@ -192,7 +192,13 @@ from .paired_features import (
     PairedFeatureExtractor,
     PairedFrame,
     OEPFrameFeatures,
+    FEATURE_VERSION,
+    add_derived_columns,
+    compute_rc_contribution,
+    phase_rc_contribution,
 )
+
+from .config import VOICE_TYPE_F0_RANGE, pitch_range_for, default_f0_method
 
 from .effect_size import (
     PairedEffectSize,

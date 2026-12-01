@@ -11,8 +11,12 @@ give a **consistent** audio<->physiology coupling.
 Consistency = high |mean r| AND high sign-consistency (fraction of recordings
 whose r shares the group's median sign) over enough recordings.
 
-Note: pct_rc + pct_ab = 1, so r(x, pct_ab) = -r(x, pct_rc) exactly — pct_ab is
-reported as the mirror of pct_rc for completeness.
+Features (paired corpus feature version 2):
+  acoustic: f0 (Hz), level_db (signal level, dB, relative to the file),
+            spectral_centroid (Hz)
+  OEP:      delta_vcw (volume change since onset), flow_cw, pct_rc (rib-cage VOLUME
+            share Vrc/Vcw), rc_contrib (Zocco %RC: rib-cage share of the airflow).
+Within-recording Pearson r is scale-free, so per-file level offsets do not matter here.
 
 Outputs (under --output-dir):
   crossdomain_per_recording.csv     long table, one row per (recording, pair)
@@ -44,8 +48,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pneumophonic_analysis.paired_features import PairedFeatureExtractor
 from analyze_l3_stratified import load_metadata, assign_demographic_group
 
-ACOUSTIC = ['f0', 'energy', 'spectral_centroid']
-OEP = ['delta_vcw', 'flow_cw', 'pct_rc', 'pct_ab']
+ACOUSTIC = ['f0', 'level_db', 'spectral_centroid']
+OEP = ['delta_vcw', 'flow_cw', 'pct_rc', 'rc_contrib']
 SUSTAINED = ['a', 'e', 'i', 'o', 'u', 'a_2', 'a_3', 'r']   # a_7 (A-GLIDE) is a glissando, reported separately
 GLIDE = ['a_7']                                            # A-GLIDE: volitional pitch sweep
 SPEECH = ['f_1', 'f_2', 'f_3', 'f_4', 'f_5', 'testo']

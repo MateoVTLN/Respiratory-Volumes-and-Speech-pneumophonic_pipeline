@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import matplotlib.pyplot as plt
 import librosa
+import librosa.display  # needed for librosa.display.specshow below
 
 # Add the package to the path if run directly
 sys.path.insert(0, str(Path(__file__).parent.parent))

@@ -181,10 +181,11 @@ def check_coverage():
     h5_files = sorted(paired_dir.glob("*.h5"))
     print(f"\n{len(h5_files)} HDF5 files in {paired_dir.relative_to(PROJECT_ROOT)}")
 
-    # Group by subject
+    # Group by subject. Subject IDs never contain '_' but task labels can
+    # (a_2, f_1, ...), so split at the FIRST underscore, not the last.
     by_subject = {}
     for h5 in h5_files:
-        parts = h5.stem.rsplit('_', 1)
+        parts = h5.stem.split('_', 1)
         sid = parts[0] if len(parts) > 1 else h5.stem
         task = parts[1] if len(parts) > 1 else '?'
         by_subject.setdefault(sid, []).append(task)

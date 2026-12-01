@@ -5,7 +5,7 @@ Features:
 - Noise reduction (noisereduce)
 - Pre-emphasis filter
 - Spectral feature extraction (STFT, Mel, MFCCs)
-- F0 estimation (pyin)
+- F0 estimation (pyin for speech; Praat cross-correlation for singing voices)
 
 Reference: Zocco Thesis 2025, Section 3.5.3 - Acoustic Signal Processing
 """
@@ -237,8 +237,16 @@ class AudioProcessor:
         """
         n_mfcc = n_mfcc or self.config.audio.n_mfcc
         normalize = normalize if normalize is not None else self.config.audio.normalize_mfcc
-        
-        mfcc = librosa.feature.mfcc(y=audio, sr=sr, n_mfcc=n_mfcc)
+
+        # hop_length MUST match the other features (720 samples = one 15 ms frame),
+        # otherwise the MFCC frames do not line up with F0 / STFT / OEP frames.
+        # (Before 2026-11 librosa's default hop of 512 was used: the paired
+        # mfcc_* columns then covered only the first 71 % of each recording.)
+        # n_fft stays at librosa's 2048 so the coefficients keep their definition.
+        mfcc = librosa.feature.mfcc(
+            y=audio, sr=sr, n_mfcc=n_mfcc,
+            n_fft=2048, hop_length=self.config.audio.hop_length_samples,
+        )
         
         if normalize:
             # Normalisation z-score by coefficient
@@ -276,7 +284,10 @@ class AudioProcessor:
         fmin = fmin or self.config.pitch.f0_min
         fmax = fmax or self.config.pitch.f0_max
         hop_length = hop_length or self.config.audio.hop_length_samples
-        
+
+        if getattr(self.config.pitch, 'method', 'pyin') == 'praat':
+            return self.estimate_f0_praat(audio, sr, fmin, fmax, hop_length)
+
         f0, voiced_flag, voiced_probs = librosa.pyin(
             y=audio,
             sr=sr,
@@ -287,7 +298,55 @@ class AudioProcessor:
         )
         
         return f0, voiced_flag, voiced_probs
-    
+
+    def estimate_f0_praat(
+        self,
+        audio: np.ndarray,
+        sr: int,
+        fmin: float,
+        fmax: float,
+        hop_length: int,
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """
+        F0 with Praat's cross-correlation tracker ("To Pitch (cc)"), on the same
+        frame grid as pYIN (librosa centred frames: t_k = k * hop / sr,
+        1 + len(audio) // hop frames).
+
+        Used for singing voices (PitchConfig.method = 'praat'): pYIN tends to
+        lock onto the 2nd harmonic of lyrical high voices. The voicing
+        probability returned is Praat's strength of the selected candidate.
+        """
+        import parselmouth
+        from parselmouth.praat import call
+
+        p = self.config.pitch
+        n_frames = 1 + len(audio) // hop_length
+        f0 = np.full(n_frames, np.nan)
+        strength = np.zeros(n_frames)
+
+        snd = parselmouth.Sound(np.asarray(audio, dtype=float), sampling_frequency=sr)
+        pitch = call(
+            snd, "To Pitch (cc)", hop_length / sr, float(fmin), p.praat_max_candidates,
+            "no", p.praat_silence_threshold, p.praat_voicing_threshold,
+            p.praat_octave_cost, p.praat_octave_jump_cost,
+            p.praat_voiced_unvoiced_cost, float(fmax),
+        )
+        t = np.asarray(pitch.xs())
+        if t.size:
+            freq = pitch.selected_array['frequency'].astype(float)
+            stre = pitch.selected_array['strength'].astype(float)
+            freq[freq <= 0] = np.nan
+            dt = pitch.time_step
+            grid = np.arange(n_frames) * hop_length / sr
+            k = np.round((grid - t[0]) / dt).astype(int)
+            ok = (k >= 0) & (k < t.size)
+            f0[ok] = freq[k[ok]]
+            strength[ok] = np.nan_to_num(stre[k[ok]])
+
+        voiced_flag = np.isfinite(f0)
+        strength[~voiced_flag] = 0.0
+        return f0, voiced_flag, np.clip(strength, 0.0, 1.0)
+
     def compute_f0_harmonics(
         self,
         stft_power: np.ndarray,
@@ -325,23 +384,26 @@ class AudioProcessor:
         self,
         audio: np.ndarray,
         sr: int,
-        include_harmonics: bool = True
+        include_harmonics: bool = True,
+        f0_audio: Optional[np.ndarray] = None,
     ) -> AudioFeatures:
         """
         Extracts all audio features.
-        
+
         Complete pipeline:
         1. STFT → Power spectrogram
         2. Mel spectrogram
         3. MFCCs
-        4. F0 (pYIN)
+        4. F0 (pYIN, or Praat when config.pitch.method == 'praat')
         5. F0 harmonics (optional)
-        
+
         Args:
             audio: Audio signal (pre-processed recommended)
             sr: Sampling frequency
             include_harmonics: Compute F0 harmonics
-            
+            f0_audio: Optional signal used for F0 only (same length as audio),
+                e.g. the denoised signal before pre-emphasis
+
         Returns:
             AudioFeatures with all representations
         """
@@ -354,7 +416,9 @@ class AudioProcessor:
         mfcc = self.compute_mfcc(audio, sr)
         
         # Pitch
-        f0, voiced_flag, voiced_probs = self.estimate_f0(audio, sr, hop_length=hop_length)
+        f0, voiced_flag, voiced_probs = self.estimate_f0(
+            audio if f0_audio is None else f0_audio, sr, hop_length=hop_length
+        )
         
         # Harmonics
         f0_harm = None
@@ -394,14 +458,19 @@ class AudioProcessor:
             Tuple (processed audio, features)
         """
         processed = audio.copy()
-        
+
         if apply_noise_reduction:
             processed = self.reduce_noise(processed, sr)
-        
+
+        # Praat F0 (singing voices) runs on the denoised signal before
+        # pre-emphasis: boosting the upper harmonics makes octave errors more
+        # likely on high voices. The pYIN path is unchanged (healthy corpus).
+        f0_audio = processed.copy() if self.config.pitch.method == 'praat' else None
+
         if apply_pre_emphasis:
             processed = self.apply_pre_emphasis(processed)
-        
-        features = self.extract_features(processed, sr)
+
+        features = self.extract_features(processed, sr, f0_audio=f0_audio)
         
         return processed, features
 

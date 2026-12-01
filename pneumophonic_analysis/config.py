@@ -49,16 +49,64 @@ class AudioConfig:
 @dataclass
 class PitchConfig:
     """Parameters for F0 extraction."""
-    
-    # Fundamental frequency range (Hz)
+
+    # Fundamental frequency search range for pYIN (Hz) -- speaking voices
     f0_min: int = 50
     f0_max: int = 500
-    
+
+    # Plausibility window applied after pYIN by PairedFeatureExtractor.clean_f0
+    # (frames outside it are treated as octave errors and set unvoiced).
+    clean_f0_min: float = 60.0
+    clean_f0_max: float = 350.0
+
     # Parameters for pyin (librosa)
     pyin_n_thresholds: int = 3
-    
+
+    # F0 tracker. 'pyin' (librosa) is the default and the one validated on the
+    # healthy speech corpus. 'praat' (Praat cross-correlation, "To Pitch (cc)")
+    # is used for singing voices: on the 2026-05-14 pre-cohort, pYIN read the
+    # mezzo-soprano's lyrical C5 vowels one octave too high (2nd harmonic,
+    # ~1045 Hz) on 3 of 4 segments, while Praat with these settings agreed
+    # with the CANTO pitch tracks. See default_f0_method().
+    method: str = 'pyin'
+
+    # Praat "To Pitch (cc)" settings for method='praat', in Praat's argument
+    # order, as used in CANTO notebook 02 (voiced/unvoiced cost raised from the
+    # Praat default 0.14 to 0.60; octave-jump cost kept at the default 0.35).
+    praat_max_candidates: int = 15
+    praat_silence_threshold: float = 0.03
+    praat_voicing_threshold: float = 0.45
+    praat_octave_cost: float = 0.01
+    praat_octave_jump_cost: float = 0.35
+    praat_voiced_unvoiced_cost: float = 0.60
+
     # Unit for Praat
     unit: str = 'Hertz'
+
+
+# Singing voices need a much wider (and voice-specific) F0 window: a soprano
+# sings 500-1400 Hz, which the speech defaults above would delete entirely.
+# Ranges validated on the 2026-05-14 pre-cohort (CANTO notebook 02); a tight,
+# voice-appropriate floor is what stops the tracker from halving high voices.
+VOICE_TYPE_F0_RANGE = {
+    'speech':        (50.0, 500.0),
+    'soprano':       (220.0, 1500.0),
+    'mezzo-soprano': (150.0, 1100.0),
+    'tenor':         (90.0, 700.0),
+    'baritone':      (70.0, 500.0),
+}
+
+
+def pitch_range_for(voice_type: Optional[str]) -> tuple:
+    """(f0_min, f0_max) in Hz for a voice type; falls back to the speech range."""
+    key = (voice_type or 'speech').strip().lower().replace('_', '-')
+    return VOICE_TYPE_F0_RANGE.get(key, VOICE_TYPE_F0_RANGE['speech'])
+
+
+def default_f0_method(voice_type: Optional[str]) -> str:
+    """F0 tracker for a voice type: 'praat' for singing voices, 'pyin' for speech."""
+    key = (voice_type or 'speech').strip().lower().replace('_', '-')
+    return 'praat' if key in VOICE_TYPE_F0_RANGE and key != 'speech' else 'pyin'
 
 
 @dataclass  

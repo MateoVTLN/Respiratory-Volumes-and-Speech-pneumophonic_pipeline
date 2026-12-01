@@ -316,6 +316,57 @@ class Synchronizer:
         return oep_df.iloc[start_sample:end_sample].copy()
 
 
+def detect_embedded_sync_pulse(
+    audio: np.ndarray,
+    sr: int,
+    search_sec: float = 10.0,
+    min_width_sec: float = 0.8,
+    max_width_sec: float = 1.2,
+    min_level: float = 0.3,
+) -> Optional[int]:
+    """
+    Falling edge (sample index) of the 1 s sync pulse rendered INTO an audio
+    file, or None when the file carries no such pulse.
+
+    Why: the healthy-cohort renders are cut from the Reaper task regions, and
+    each region starts 1 s before its sync_signal item. Every render therefore
+    holds the pulse at 1.5-2.5 s (checked on all 660 renders, 43 subjects),
+    while the standalone sync_signal.wav has it at 0.5-1.5 s. Using the
+    standalone file put the OEP 1.0 s late on every paired file up to feature
+    version 2 (confirmed independently: voicing on inspiratory flow in the
+    reading task is minimal at a -1.0 s shift for 36 of 38 subjects).
+
+    Method: 20 Hz low-pass (the pulse is a DC step, the voice has almost no
+    energy there), 10 ms RMS envelope, half-maximum runs; the first run whose
+    width is 0.8-1.2 s is the pulse, its end is the falling edge. The audio is
+    expected peak-normalised (DataLoader.load_audio), so the pulse sits near 1.
+    """
+    from scipy.signal import butter, sosfiltfilt
+
+    n = min(len(audio), int(search_sec * sr))
+    if n < int(0.5 * sr):
+        return None
+    x = np.asarray(audio[:n], dtype=float)
+    lp = sosfiltfilt(butter(2, 20.0, 'low', fs=sr, output='sos'), x)
+    w = max(1, int(0.01 * sr))
+    env = np.sqrt(np.convolve(lp ** 2, np.ones(w) / w, mode='same'))
+    peak = float(env.max())
+    if peak < min_level:
+        return None
+    above = env > 0.5 * peak
+    d = np.diff(above.astype(int))
+    starts = list(np.where(d == 1)[0] + 1)
+    ends = list(np.where(d == -1)[0] + 1)
+    if above[0]:
+        starts = [0] + starts
+    if above[-1]:
+        ends = ends + [n]
+    for s, e in zip(starts, ends):
+        if min_width_sec * sr <= (e - s) <= max_width_sec * sr:
+            return int(e)
+    return None
+
+
 def compute_relative_timing(
     audio_sample: int,
     sync_falling_edge_sample: int,

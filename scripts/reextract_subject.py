@@ -40,6 +40,100 @@ def load_timing(xlsx, sheet='Timing'):
     return df, lab
 
 
+def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
+              stop_margin=0.15, windows=None, verbose=True):
+    """
+    Re-extract one subject folder. Returns one summary dict per task.
+
+    windows: optional {task: (start, stop)} in audio seconds. A listed task
+    uses exactly that window with auto-trim OFF (used to reproduce a window
+    that was hand-corrected earlier, e.g. FrRo a_2 without its trailing laugh).
+    """
+    subj = Path(subj)
+    out_dir = Path(out_dir)
+    windows = windows or {}
+    sid = subj.name.split('_', 1)[1] if '_' in subj.name else subj.name
+    xlsx = subj / f"{sid}_audio.xlsx"
+    renders = subj / "renders"
+    if not xlsx.exists():
+        raise FileNotFoundError(f"timing workbook not found: {xlsx}")
+
+    tdf, lab = load_timing(xlsx)
+    fe = {str(r[lab]).strip(): r.get('falling edge') for _, r in tdf.iterrows()}
+    ex = {str(r[lab]).strip(): (r.get('start'), r.get('stop')) for _, r in tdf.iterrows()}
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    config = create_config(data_root=subj.parent, output_root=out_dir.parent)
+    extractor = PairedFeatureExtractor(config)
+
+    tasks = tasks or [t for t in tdf[lab].tolist() if t in TASK_MAP]
+    if verbose:
+        print(f"Subject {sid}: re-extracting {len(tasks)} task(s) [{timing} timings] -> {out_dir}")
+    rows = []
+    for task in tasks:
+        row = dict(subject=sid, task=task, status='ok')
+        if task not in TASK_MAP:
+            rows.append({**row, 'status': 'not in TASK_MAP'}); continue
+        audio_file, oep_suffix = TASK_MAP[task]
+        # Resolve the render, tolerating the '_2' take-suffix naming variants seen
+        # in the raw data (e.g. u -> u_2.wav, phrase_2 -> phrase_2_2.wav, o -> o_2.wav).
+        stem = audio_file[:-4] if audio_file.endswith('.wav') else audio_file
+        candidates = [audio_file, audio_file.replace('_2.wav', '.wav'), f"{stem}_2.wav"]
+        wav = next((renders / c for c in candidates if (renders / c).exists()), None)
+        if wav is None:
+            rows.append({**row, 'status': f'render missing ({audio_file})'}); continue
+        audio_file = wav.name
+        oep_csv = f"csv/{sid}_{oep_suffix}.csv"
+        if not (subj / oep_csv).exists():
+            rows.append({**row, 'status': f'OEP csv missing ({oep_csv})'}); continue
+        falling = fe.get(task)
+        try:
+            falling = float(falling)
+        except (TypeError, ValueError):
+            falling = float('nan')
+        if np.isnan(falling):
+            rows.append({**row, 'status': 'no falling edge'}); continue
+
+        # timing
+        auto_trim = True
+        if task in windows:
+            start, stop = windows[task]
+            auto_trim = False
+        elif timing == 'excel':
+            start, stop = ex[task]
+        else:
+            y, sr = librosa.load(str(wav), sr=config.audio.sample_rate, mono=True)
+            d = analyse_render(y, sr)
+            if d['phon_start'] is None:
+                rows.append({**row, 'status': 'no phonation detected'}); continue
+            floor = (d['sync_end'] or 0.0) + 0.05
+            start = round(max(floor, d['phon_start'] - start_margin), 2)
+            stop = round(d['phon_end'] + stop_margin, 2)
+
+        try:
+            paired = extractor.extract(
+                subject_folder=subj, task_name=task, audio_filename=audio_file,
+                oep_csv_path=oep_csv, audio_start_sec=float(start),
+                audio_end_sec=float(stop), oep_falling_edge_sec=falling,
+                auto_trim_phonation=auto_trim)
+            PairedFeatureExtractor.save_hdf5(paired, out_dir / f"{sid}_{task}.h5")
+            df = paired.dataframe
+            md = paired.metadata
+            rows.append({**row, 'win': f"{start}-{stop}",
+                         'start': round(md['audio_start_sec'], 3), 'end': round(md['audio_end_sec'], 3),
+                         'frames': df.shape[0], 'voiced_pct': round(float((df['voiced'] == 1.0).mean()) * 100),
+                         'comp_err': float((df['vrc'] + df['vab'] - df['vcw']).abs().mean()),
+                         'sync': md['audio_sync_source'], 'audio_edge': round(md['audio_falling_edge_sec'], 3)})
+            if verbose:
+                print(f"  ok {task}: {df.shape[0]} frames, audio edge {md['audio_falling_edge_sec']:.3f}s "
+                      f"({md['audio_sync_source']})")
+        except Exception as e:  # noqa: BLE001
+            rows.append({**row, 'status': f'error: {e}'})
+            if verbose:
+                print(f"  FAILED {task}: {e}")
+    return rows
+
+
 def main():
     ap = argparse.ArgumentParser(description="Re-extract a subject with corrected timings")
     ap.add_argument('--subject-dir', type=Path, required=True)
@@ -49,74 +143,11 @@ def main():
     ap.add_argument('--stop-margin', type=float, default=0.15)
     ap.add_argument('--tasks', nargs='*', default=None, help='subset of task labels')
     args = ap.parse_args()
-
-    subj = args.subject_dir
-    sid = subj.name.split('_', 1)[1] if '_' in subj.name else subj.name
-    xlsx = subj / f"{sid}_audio.xlsx"
-    renders = subj / "renders"
-    if not xlsx.exists():
-        sys.exit(f"timing workbook not found: {xlsx}")
-
-    tdf, lab = load_timing(xlsx)
-    fe = {str(r[lab]).strip(): r.get('falling edge') for _, r in tdf.iterrows()}
-    ex = {str(r[lab]).strip(): (r.get('start'), r.get('stop')) for _, r in tdf.iterrows()}
-
-    args.out_dir.mkdir(parents=True, exist_ok=True)
-    config = create_config(data_root=subj.parent, output_root=args.out_dir.parent)
-    extractor = PairedFeatureExtractor(config)
-
-    tasks = args.tasks or [t for t in tdf[lab].tolist() if t in TASK_MAP]
-    print(f"Subject {sid}: re-extracting {len(tasks)} task(s) [{args.timing} timings] -> {args.out_dir}")
-    rows = []
-    for task in tasks:
-        if task not in TASK_MAP:
-            print(f"  - {task}: not in TASK_MAP, skip"); continue
-        audio_file, oep_suffix = TASK_MAP[task]
-        # Resolve the render, tolerating the '_2' take-suffix naming variants seen
-        # in the raw data (e.g. u -> u_2.wav, phrase_2 -> phrase_2_2.wav, o -> o_2.wav).
-        stem = audio_file[:-4] if audio_file.endswith('.wav') else audio_file
-        candidates = [audio_file, audio_file.replace('_2.wav', '.wav'), f"{stem}_2.wav"]
-        wav = next((renders / c for c in candidates if (renders / c).exists()), None)
-        if wav is None:
-            print(f"  - {task}: render missing ({audio_file}), skip"); continue
-        audio_file = wav.name
-        oep_csv = f"csv/{sid}_{oep_suffix}.csv"
-        if not (subj / oep_csv).exists():
-            print(f"  - {task}: OEP csv missing ({oep_csv}), skip"); continue
-        falling = fe.get(task)
-        if falling is None or (isinstance(falling, float) and np.isnan(falling)):
-            print(f"  - {task}: no falling edge, skip"); continue
-
-        # timing
-        if args.timing == 'excel':
-            start, stop = ex[task]
-        else:
-            y, sr = librosa.load(str(wav), sr=config.audio.sample_rate, mono=True)
-            d = analyse_render(y, sr)
-            if d['phon_start'] is None:
-                print(f"  - {task}: no phonation detected, skip"); continue
-            floor = (d['sync_end'] or 0.0) + 0.05
-            start = round(max(floor, d['phon_start'] - args.start_margin), 2)
-            stop = round(d['phon_end'] + args.stop_margin, 2)
-
-        try:
-            paired = extractor.extract(
-                subject_folder=subj, task_name=task, audio_filename=audio_file,
-                oep_csv_path=oep_csv, audio_start_sec=float(start),
-                audio_end_sec=float(stop), oep_falling_edge_sec=float(falling))
-            out_h5 = args.out_dir / f"{sid}_{task}.h5"
-            PairedFeatureExtractor.save_hdf5(paired, out_h5)
-            df = paired.dataframe
-            voiced = float((df['voiced'] == 1.0).mean()) * 100
-            err = float((df['vrc'] + df['vab'] - df['vcw']).abs().mean())
-            dur = float(paired.metadata.get('audio_duration_sec', stop - start))
-            rows.append(dict(task=task, win=f"{start}-{stop}", dur=round(dur, 2),
-                             frames=df.shape[0], voiced_pct=round(voiced, 0),
-                             comp_err=f"{err:.1e}"))
-            print(f"  ✓ {task}: {df.shape[0]} frames, {dur:.1f}s, voiced {voiced:.0f}%")
-        except Exception as e:
-            print(f"  ✗ {task}: {e}")
-
+    try:
+        rows = reextract(args.subject_dir, args.out_dir, args.timing, args.tasks,
+                         args.start_margin, args.stop_margin)
+    except FileNotFoundError as e:
+        sys.exit(str(e))
     if rows:
         print("\n--- summary ---")
         print(pd.DataFrame(rows).to_string(index=False))

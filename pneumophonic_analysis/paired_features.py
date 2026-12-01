@@ -36,9 +36,9 @@ from dataclasses import dataclass, field
 import logging
 import h5py
 
-from .config import PipelineConfig, get_config
+from .config import PipelineConfig, get_config, pitch_range_for, default_f0_method
 from .io_utils import DataLoader
-from .sync import Synchronizer, SyncResult
+from .sync import Synchronizer, SyncResult, detect_embedded_sync_pulse
 from .audio_processing import AudioProcessor, AudioFeatures
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,9 @@ class OEPFrameFeatures:
     flow_rc: np.ndarray
     flow_ab: np.ndarray
 
-    # Compartmental contributions (dimensionless, 0–1)
+    # Compartmental VOLUME SHARES (dimensionless, 0–1). Careful: this is the
+    # share of the absolute enclosed volume, not Zocco's %RC (share of the
+    # volume CHANGE) -- for that see `rc_contrib` (add_derived_columns).
     pct_rc: np.ndarray          # Vrc / Vcw instantaneous ratio
     pct_ab: np.ndarray          # Vab / Vcw instantaneous ratio
 
@@ -186,7 +188,12 @@ def compute_oep_features_native(
     flow_rc = np.gradient(vrc_filt, dt) * calibration_k
     flow_ab = np.gradient(vab_filt, dt) * calibration_k
 
-    # --- Compartmental contributions ---
+    # --- Compartmental volume shares (absolute volumes) ---
+    # pct_rc = Vrc / Vcw is the share of the enclosed volume held by the rib
+    # cage (~0.70). It drifts upward during any exhale because the rib cage
+    # gives ~55 % of the air but holds ~70 % of the volume: it is NOT Zocco's
+    # %RC. The dynamic contribution (Zocco) is `rc_contrib`, added per frame
+    # by add_derived_columns() and per phase by phase_rc_contribution().
     eps = 1e-9
     pct_rc = vrc / (np.abs(vcw) + eps)
     pct_ab = vab / (np.abs(vcw) + eps)
@@ -277,6 +284,84 @@ def interpolate_oep_to_audio_frames(
 
 
 # ---------------------------------------------------------------------------
+# Derived per-frame columns (shared by the extractor and the corpus repair)
+# ---------------------------------------------------------------------------
+
+FEATURE_VERSION = 3          # 2 = MFCC on the 720-hop grid, centroid in Hz,
+                             #     energy = frame RMS, level_db + rc_contrib added
+                             # 3 = audio falling edge read from the pulse inside
+                             #     the render (OEP was 1.0 s late up to v2);
+                             #     Praat F0 for singing voice types
+RC_CONTRIB_WINDOW_S = 0.25   # flows are smoothed over this window before the ratio
+RC_CONTRIB_MIN_FLOW = 0.05   # L/s: below this |flow_cw| the ratio is undefined -> NaN
+
+
+def compute_rc_contribution(
+    flow_rc: np.ndarray,
+    flow_cw: np.ndarray,
+    fps: float,
+    window_s: float = RC_CONTRIB_WINDOW_S,
+    min_flow: float = RC_CONTRIB_MIN_FLOW,
+) -> np.ndarray:
+    """
+    Rib-cage contribution to the airflow, frame by frame (Zocco's %RC, as a fraction).
+
+    rc_contrib = smoothed flow_rc / smoothed flow_cw: the share of the volume
+    change that comes from the rib cage at that moment (0.55 = the rib cage
+    pushes 55 % of the air, the abdomen 45 %). Flows are averaged over
+    `window_s` first; frames where |flow_cw| < `min_flow` (around flow
+    reversals, where the ratio explodes) are NaN. Over a whole phase, the
+    flow-weighted mean of this column equals phase_rc_contribution().
+    """
+    from scipy.ndimage import uniform_filter1d
+    w = max(1, int(round(window_s * fps)))
+    frc = uniform_filter1d(np.asarray(flow_rc, dtype=float), w, mode='nearest')
+    fcw = uniform_filter1d(np.asarray(flow_cw, dtype=float), w, mode='nearest')
+    big = np.abs(fcw) >= min_flow
+    out = np.full(len(fcw), np.nan)
+    out[big] = frc[big] / fcw[big]
+    return out
+
+
+def phase_rc_contribution(vrc: np.ndarray, vcw: np.ndarray, min_range: float = 0.05) -> float:
+    """
+    Zocco's %RC over one phase (e.g. above-FRC part of a vowel), as a fraction.
+
+    Slope of Vrc against Vcw over the phase (least squares): how many litres
+    the rib cage loses per litre the chest wall loses. Equals
+    (Vrc_end - Vrc_start) / (Vcw_end - Vcw_start) for a clean monotonic
+    phase, but is less sensitive to the two end points. NaN if Vcw moves by
+    less than `min_range` litres.
+    """
+    vrc = np.asarray(vrc, dtype=float)
+    vcw = np.asarray(vcw, dtype=float)
+    ok = np.isfinite(vrc) & np.isfinite(vcw)
+    if ok.sum() < 3 or np.ptp(vcw[ok]) < min_range:
+        return float('nan')
+    return float(np.polyfit(vcw[ok], vrc[ok], 1)[0])
+
+
+def add_derived_columns(df: pd.DataFrame, fps: float) -> pd.DataFrame:
+    """
+    Add the derived columns of feature version 2 to a paired DataFrame:
+
+    * level_db   : signal level in dB = 20*log10(rms_audio). rms_audio is the RMS
+                   of the raw segment after peak-normalisation of the file, so
+                   level_db is relative to that file (no calibration): compare it
+                   within a recording, or as dB differences between recordings.
+    * rc_contrib : rib-cage contribution to the airflow (Zocco %RC, fraction).
+    * ab_contrib : 1 - rc_contrib (abdomen contribution).
+    """
+    if 'rms_audio' in df.columns:
+        df['level_db'] = 20.0 * np.log10(np.maximum(df['rms_audio'].values.astype(float), 1e-6))
+    if 'flow_rc' in df.columns and 'flow_cw' in df.columns:
+        rc = compute_rc_contribution(df['flow_rc'].values, df['flow_cw'].values, fps)
+        df['rc_contrib'] = rc
+        df['ab_contrib'] = 1.0 - rc
+    return df
+
+
+# ---------------------------------------------------------------------------
 # Main extractor
 # ---------------------------------------------------------------------------
 
@@ -337,6 +422,10 @@ class PairedFeatureExtractor:
         trim_highpass_hz: float = 90.0,
         trim_min_phonation_sec: float = 0.08,
         oep_falling_edge_sec: Optional[float] = None,
+        voice_type: Optional[str] = None,
+        f0_range: Optional[Tuple[float, float]] = None,
+        f0_method: Optional[str] = None,
+        audio_sync_source: str = 'auto',
     ) -> PairedFrame:
         """
         Full extraction pipeline for one subject × task.
@@ -375,12 +464,44 @@ class PairedFeatureExtractor:
                                   take_number. This comes from the 'falling edge'
                                   column of the subject's Excel timing file and
                                   is the most reliable sync method.
+            voice_type:        Optional voice type ('soprano', 'mezzo-soprano',
+                               'tenor', 'baritone'). Selects the F0 search and
+                               plausibility range from config.VOICE_TYPE_F0_RANGE
+                               (default = speech: pYIN 50-500 Hz, kept 60-350 Hz).
+            f0_range:          Explicit (f0_min, f0_max) in Hz; overrides voice_type.
+            f0_method:         'pyin' or 'praat'. Default: 'praat' for a singing
+                               voice_type, else the config method ('pyin').
+                               pYIN reads lyrical high voices an octave too high.
+            audio_sync_source: Where the audio falling edge comes from. 'auto'
+                               (default): the sync pulse rendered into the audio
+                               file when present, else sync_signal.wav.
+                               'render': require the embedded pulse.
+                               'sync_file': always sync_signal.wav (the
+                               behaviour up to feature version 2, which put the
+                               OEP 1 s late on the healthy renders).
 
         Returns:
             PairedFrame with unified DataFrame and component objects
         """
         loader = DataLoader(subject_folder, self.config)
         fs_oep = self.config.oep.fs_kinematic
+
+        # ---- 0. Pitch range: speech defaults, or a singer's voice-type range ----
+        audio_processor = self.audio_processor
+        clean_bounds = (self.config.pitch.clean_f0_min, self.config.pitch.clean_f0_max)
+        if f0_range is None and voice_type is not None:
+            f0_range = pitch_range_for(voice_type)
+        if f0_method is None:
+            f0_method = (default_f0_method(voice_type) if voice_type is not None
+                         else self.config.pitch.method)
+        if f0_range is not None or f0_method != self.config.pitch.method:
+            import copy
+            local_cfg = copy.deepcopy(self.config)
+            local_cfg.pitch.method = f0_method
+            if f0_range is not None:
+                local_cfg.pitch.f0_min, local_cfg.pitch.f0_max = float(f0_range[0]), float(f0_range[1])
+                clean_bounds = (float(f0_range[0]), float(f0_range[1]))
+            audio_processor = AudioProcessor(local_cfg)
 
         # ---- 1. Load signals ----
         audio, sr = loader.load_audio(audio_filename)
@@ -408,15 +529,31 @@ class PairedFeatureExtractor:
         )
 
         # ---- 2. Synchronize ----
+        # Audio falling edge. Preferred source: the sync pulse rendered into
+        # the audio file itself (healthy renders carry it at 1.5-2.5 s, i.e.
+        # 1 s later than in the standalone sync_signal.wav; see
+        # detect_embedded_sync_pulse). Fallback: sync_signal.wav, which is
+        # right only when the audio file starts exactly at the sync item
+        # (e.g. the singers' raw takes, which carry no pulse).
+        embedded_edge = None
+        if audio_sync_source in ('auto', 'render'):
+            embedded_edge = detect_embedded_sync_pulse(audio, sr)
+            if embedded_edge is None and audio_sync_source == 'render':
+                raise ValueError(f"No sync pulse found in {audio_filename}")
+        elif audio_sync_source != 'sync_file':
+            raise ValueError("audio_sync_source must be 'auto', 'render' or 'sync_file'")
+        if embedded_edge is not None:
+            audio_falling_sample, audio_sync_used = int(embedded_edge), 'render'
+        else:
+            audio_falling_sample = int(self.synchronizer.detect_falling_edge_audio(
+                sync_audio, sr_sync, audio_onset_index))
+            audio_sync_used = 'sync_file'
+        audio_falling_time = audio_falling_sample / (sr if embedded_edge is not None else sr_sync)
+        logger.info(f"  audio falling edge = {audio_falling_time:.3f}s (from {audio_sync_used})")
+
         if oep_falling_edge_sec is not None:
             # Direct sync: use the known OEP falling edge from Excel
             oep_falling_sample = int(oep_falling_edge_sec * fs_oep)
-
-            # Detect audio falling edge as usual
-            audio_falling_sample = self.synchronizer.detect_falling_edge_audio(
-                sync_audio, sr_sync, audio_onset_index
-            )
-            audio_falling_time = audio_falling_sample / sr_sync
 
             time_offset = audio_falling_time - oep_falling_edge_sec
 
@@ -443,6 +580,15 @@ class PairedFeatureExtractor:
                 fs_oep=fs_oep,
                 audio_onset_index=audio_onset_index,
             )
+            if audio_sync_used == 'render':
+                oep_time = sync_result.oep_falling_edge_sample / fs_oep
+                sync_result = SyncResult(
+                    sync_falling_edge_sample=audio_falling_sample,
+                    oep_falling_edge_sample=sync_result.oep_falling_edge_sample,
+                    time_offset_sec=audio_falling_time - oep_time,
+                    sync_onsets_samples=np.array([audio_falling_sample]),
+                    oep_sync_onsets_samples=sync_result.oep_sync_onsets_samples,
+                )
             logger.info(
                 f"  sync (auto) offset = {sync_result.time_offset_sec:.4f}s  "
                 f"audio_edge={sync_result.sync_falling_edge_sample}  "
@@ -499,7 +645,7 @@ class PairedFeatureExtractor:
 
         # ---- 5. Audio processing + feature extraction ----
         audio_segment = audio[int(audio_start_sec * sr):int(audio_end_sec * sr)]
-        audio_clean, audio_feats = self.audio_processor.process_full_pipeline(
+        audio_clean, audio_feats = audio_processor.process_full_pipeline(
             audio_segment, sr
         )
 
@@ -508,12 +654,12 @@ class PairedFeatureExtractor:
         hop = self.config.audio.hop_length_samples
         audio_frame_times = np.arange(n_audio_frames) * hop / sr
 
-        # True raw-amplitude envelope on the audio frame grid — for intuitive
-        # visualization. The 'energy' feature is computed on the pre-emphasised
-        # + L2-normalised + denoised signal, which annihilates the steady
-        # low-frequency vowel and collapses sustained phonation to a single
-        # onset spike. rms_audio is the RMS of the *raw* segment and preserves
-        # the real loudness contour (so plots show a sustained vowel as sustained).
+        # Signal level of the RAW segment on the audio frame grid. The 'energy'
+        # feature is computed on the denoised + pre-emphasised + unit-energy
+        # signal, so it is high-frequency weighted and only comparable within a
+        # recording. rms_audio is the RMS of the raw segment (file peak-normalised
+        # at load time): it follows the real signal level over time, but it is
+        # NOT a calibrated or perceptual loudness (no calibration tone exists).
         import librosa as _librosa
         rms_audio = _librosa.feature.rms(
             y=audio_segment, frame_length=hop * 2, hop_length=hop, center=True
@@ -544,8 +690,10 @@ class PairedFeatureExtractor:
         )
 
         # ---- 8. Build unified DataFrame ----
-        df = self._build_dataframe(audio_feats, oep_interp, audio_frame_times)
+        df = self._build_dataframe(audio_feats, oep_interp, audio_frame_times,
+                                   f0_bounds=clean_bounds)
         df['rms_audio'] = rms_audio
+        add_derived_columns(df, fps=sr / hop)     # level_db, rc_contrib, ab_contrib
 
         # ---- 8b. Genuine FRC reference from quiet-breathing baseline ----
         # FRC (functional residual capacity) = resting end-expiratory lung
@@ -577,11 +725,24 @@ class PairedFeatureExtractor:
             'hop_length': hop,
             'n_frames': n_audio_frames,
             'audio_duration_sec': audio_end_sec - audio_start_sec,
+            'audio_start_sec': float(audio_start_sec),   # window in the audio file,
+            'audio_end_sec': float(audio_end_sec),       # after auto-trim (seconds)
             'oep_segment_samples': len(oep_segment),
             'sync_time_offset_sec': sync_result.time_offset_sec,
             'calibration_k': calibration_k,
             'take_number': take_number,
+            'audio_sync_source': audio_sync_used,
+            'audio_falling_edge_sec': float(audio_falling_time),
             'frc_volume': frc_volume,
+            'feature_version': FEATURE_VERSION,
+            'voice_type': voice_type or 'speech',
+            'f0_method': audio_processor.config.pitch.method,
+            'f0_search_min': float(audio_processor.config.pitch.f0_min),
+            'f0_search_max': float(audio_processor.config.pitch.f0_max),
+            'f0_clean_min': float(clean_bounds[0]),
+            'f0_clean_max': float(clean_bounds[1]),
+            'mfcc_hop_length': hop,
+            'spectral_centroid_unit': 'Hz',
         }
 
         paired = PairedFrame(
@@ -662,19 +823,24 @@ class PairedFeatureExtractor:
         audio_feats: AudioFeatures,
         oep_feats: OEPFrameFeatures,
         time_axis: np.ndarray,
+        f0_bounds: Optional[Tuple[float, float]] = None,
     ) -> pd.DataFrame:
         """
         Merge audio and OEP features into a single DataFrame.
 
         Audio columns:
-            time, f0, f0_raw, voiced, voicing_prob, energy, spectral_centroid,
+            time, f0, f0_raw, voiced, voicing_prob, energy, spectral_centroid (Hz),
             mfcc_0 … mfcc_12
 
         OEP columns:
             vcw, vrc, vab, vrcp, vrca, flow_cw, flow_rc, flow_ab,
             pct_rc, pct_ab, delta_vcw, delta_vrc, delta_vab
+
+        (rms_audio, level_db, rc_contrib, ab_contrib, delta_vcw_frc are added by extract().)
         """
         n_frames = len(time_axis)
+        if f0_bounds is None:
+            f0_bounds = (self.config.pitch.clean_f0_min, self.config.pitch.clean_f0_max)
 
         data = {'time': time_axis}
 
@@ -682,8 +848,9 @@ class PairedFeatureExtractor:
         f0_raw = audio_feats.f0[:n_frames]
         voiced_flag = audio_feats.voiced_flag[:n_frames].astype(float)
 
-        # Clean F0 (remove octave doublings)
-        f0_clean = self.clean_f0(f0_raw, voiced_flag)
+        # Clean F0 (remove octave doublings) within the plausible range
+        f0_clean = self.clean_f0(f0_raw, voiced_flag,
+                                 f0_min=f0_bounds[0], f0_max=f0_bounds[1])
 
         # Update voiced flag: frames where F0 was clamped are now unvoiced
         voiced_clean = voiced_flag.copy()
@@ -699,14 +866,18 @@ class PairedFeatureExtractor:
         data['voiced'] = voiced_clean
         data['voicing_prob'] = audio_feats.voiced_probs[:n_frames]
 
-        # Energy (RMS from STFT)
+        # Frame energy = RMS of the processed signal (stft holds POWER |X|^2).
+        # The processed signal was scaled to unit total energy per recording, so
+        # this is a within-recording measure only: across recordings it scales
+        # like 1/duration. (Feature version 1 used sqrt(mean(P^2)), which is
+        # dominated by the strongest spectral peak.)
         stft = audio_feats.stft  # shape: (n_freq, n_frames)
-        energy = np.sqrt(np.mean(stft ** 2, axis=0))
+        energy = np.sqrt(np.mean(stft, axis=0))
         data['energy'] = energy[:n_frames]
 
-        # Spectral centroid from STFT
-        freqs = np.arange(stft.shape[0])
-        spectral_centroid = np.sum(freqs[:, None] * stft, axis=0) / (np.sum(stft, axis=0) + 1e-9)
+        # Spectral centroid in Hz (version 1 stored FFT-bin indices: x33.3 Hz)
+        freqs_hz = np.linspace(0.0, audio_feats.sample_rate / 2.0, stft.shape[0])
+        spectral_centroid = np.sum(freqs_hz[:, None] * stft, axis=0) / (np.sum(stft, axis=0) + 1e-12)
         data['spectral_centroid'] = spectral_centroid[:n_frames]
 
         # MFCCs — each coefficient becomes a column
