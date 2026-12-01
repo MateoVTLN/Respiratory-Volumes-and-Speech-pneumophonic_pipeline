@@ -1,7 +1,7 @@
 # M2 — Exploratory Correlation Analysis: Key Findings
 
 **Study**: Respiratory-Acoustic Coupling during Phonation
-**Data**: 536 recordings, 39 healthy subjects, 15 vocal tasks (paired corpus, feature version 3; 14 more files set aside by the synchronisation audit)
+**Data**: 540 recordings, 40 healthy subjects, 15 vocal tasks (paired corpus, feature version 3; 15 more files set aside by the synchronisation audit)
 **Method**: Time-aligned OEP (chest wall kinematics) + audio features at ~66 fps
 
 > **Note (rewritten 2026-11-28).** Three statements of the June version did not survive the re-check:
@@ -18,8 +18,9 @@
 > **Corpus version 3 (2026-12-01).** Up to version 2 the OEP was 1.0 s late relative to the audio (the
 > renders start 1 s before their sync pulse); the corpus was re-extracted with the falling edge read
 > inside each render. A file-by-file physical test (no voicing during an inspiratory flow, notebook
-> n°10 §7) then set aside 14 of the 550 files. Numbers come from `scripts/m2_correlation.py` (outputs
-> regenerated 2026-12-02 on the 536 files) and notebooks n°3, n°4, n°11.
+> n°10 §7) then set aside 14 of the 550 files, and newer copies of the timing sheets gave four more recordings
+> (§7b). Numbers come from `scripts/m2_correlation.py` (outputs regenerated 2026-12-02 on the 540 files)
+> and notebooks n°3, n°4, n°11.
 
 ---
 
@@ -29,9 +30,9 @@ Between recordings, audio and breathing summaries barely relate: every |r| ≤ 0
 
 | Correlation pair | All tasks | Sustained only | Speech only |
 |---|---|---|---|
-| Signal-level slope ↔ ΔVcw range | 0.02 | **0.31** | 0.03 |
-| Signal-level range ↔ ΔVcw range | −0.24 | −0.01 | −0.10 |
-| F0 std ↔ flow std | 0.25 | 0.01 | 0.21 |
+| Signal-level slope ↔ ΔVcw range | 0.02 | **0.32** | 0.03 |
+| Signal-level range ↔ ΔVcw range | −0.25 | −0.02 | −0.10 |
+| F0 std ↔ flow std | 0.25 | 0.00 | 0.21 |
 | F0 mean ↔ %RC (Zocco) | 0.22 | 0.24 | **0.30** |
 
 The strongest cells are the signal-level slope with the volume excursion in sustained tasks, F0
@@ -51,12 +52,12 @@ gone: recording duration drove both sides.
 
 | Pair | Median r | Mean r | Range | n |
 |---|---|---|---|---|
-| Signal level ↔ ΔVcw | **0.380** | 0.308 ± 0.502 | [−0.99, 0.99] | 475 |
-| F0 ↔ Flow CW | −0.052 | −0.035 ± 0.232 | [−0.78, 0.90] | 475 |
-| Signal level ↔ Flow CW | −0.047 | −0.046 ± 0.230 | [−0.75, 0.86] | 475 |
+| Signal level ↔ ΔVcw | **0.380** | 0.306 ± 0.502 | [−0.99, 0.99] | 479 |
+| F0 ↔ Flow CW | −0.051 | −0.034 ± 0.232 | [−0.78, 0.90] | 479 |
+| Signal level ↔ Flow CW | −0.043 | −0.044 ± 0.230 | [−0.75, 0.86] | 479 |
 
 By task family (notebooks n°3 and n°4): in sustained phonation the signal level follows the volume
-(mean r ≈ +0.55; median 0.62; r = 0.64 for `a_2`/`a_3` with a mixed model, notebook n°11), i.e. the voice
+(mean r ≈ +0.55; median 0.61; r = 0.63 for `a_2`/`a_3` with a mixed model, notebook n°11), i.e. the voice
 weakens as the lungs empty; in the glide `a_7`, F0 and volume are strongly linked (r ≈ −0.89) because the subject sweeps pitch on purpose; in connected
 speech the links are weak (|r| ≤ 0.08 on average over the speech tasks).
 
@@ -78,7 +79,7 @@ trend over the whole breath, not a moment-to-moment coupling.
 ## 3. FRC Crossing Analysis
 
 Sustained phonation (`a_2` = A-LONG, `a_3` = A-SOFT) is split where the chest-wall volume passes the
-subject's resting FRC (baseline-derived; 56 of 63 segments cross it, 7 use the onset proxy), and each
+subject's resting FRC (baseline-derived; 58 of 65 segments cross it, 7 use the onset proxy), and each
 feature is compared above vs below. The glide `a_7` (A-GLIDE) is excluded: its deliberate pitch sweep
 confounds any F0 "shift".
 
@@ -87,14 +88,14 @@ another vowel, 200 times; a shift is FRC-specific only if the true split beats t
 
 | Feature | Median shift (below − above) | d at the true crossing | d at shuffled crossings (95 %) | p |
 |---|---|---|---|---|
-| F0 | +0.7 Hz | 0.23 | 0.14 [0.01, 0.31] | 0.12 |
-| Signal level | **−1.7 dB** | **−1.17** | −1.14 [−1.39, −0.81] | 0.45 |
-| Rib-cage volume share | **+0.008** | **+1.22** | +1.24 [1.17, 1.34] | 0.62 |
-| %RC (Zocco) | −0.05 | −0.36 | −0.30 [−0.46, −0.14] | 0.23 |
+| F0 | +0.7 Hz | 0.21 | 0.12 [0.00, 0.26] | 0.12 |
+| Signal level | **−1.6 dB** | **−1.16** | −1.13 [−1.40, −0.69] | 0.40 |
+| Rib-cage volume share | **+0.008** | **+1.19** | +1.21 [1.12, 1.30] | 0.66 |
+| %RC (Zocco) | −0.05 | −0.38 | −0.30 [−0.48, −0.12] | 0.20 |
 
-(Control on the 55 recordings with a genuine crossing, 36 subjects; the stratified analysis of
-notebook n°4 on 61 segments gives d = 0.22, −1.18, +1.16, −0.30. With FRC taken from the quiet breaths
-of the same acquisition instead of the separate baseline, 62 vowels cross FRC and every p stays ≥ 0.06;
+(Control on the 57 recordings with a genuine crossing, 38 subjects; the stratified analysis of
+notebook n°4 on 63 segments gives d = 0.21, −1.17, +1.13, −0.32. With FRC taken from the quiet breaths
+of the same acquisition instead of the separate baseline, 64 vowels cross FRC and every p stays ≥ 0.08;
 mixed models with one random intercept per subject find no FRC-specific excess; notebook n°11.)
 
 ### Interpretation
@@ -105,7 +106,7 @@ shifts: they follow the progression of the breath. The volume share rises in any
 (the rib cage gives a bit more than half of the expired air but holds about 70 % of the volume).
 
 **The compartmental strategy does not change at FRC.** With Zocco's definition the %RC only dips
-slightly (d ≈ −0.3), and just as much at shuffled split positions (p = 0.23).
+slightly (d ≈ −0.4), and about as much at shuffled split positions (p = 0.20).
 
 **F0 barely shifts** (d ≈ 0.2) once the glissando is excluded. The men drift slightly upwards
 (d ≈ 0.4), and the shuffled splits reproduce it too (p = 0.70).
@@ -119,16 +120,16 @@ slightly (d ≈ −0.3), and just as much at shuffled split positions (p = 0.23)
 
 **Audio → Respiratory prediction**: the continuous %RC is not recoverable frame by frame from audio
 (R² ≈ 0 with either definition; notebooks n°5 and n°8). The binary above/below-FRC state is readable
-(notebook n°6: AUC 0.71 per frame, 0.96 per half vowel), mostly through the spectral level (MFCC-0)
-and the signal level, not pitch (F0 alone 0.56). But the frame's position in the recording alone gives
-0.92, and shuffled crossings give almost the same audio AUC (0.68, p = 0.13): the voice reads how far
+(notebook n°6: AUC 0.72 per frame, 0.97 per half vowel), mostly through the spectral level (MFCC-0)
+and the signal level, not pitch (F0 alone 0.53). But the frame's position in the recording alone gives
+0.92, and shuffled crossings give almost the same audio AUC (0.70, p = 0.19): the voice reads how far
 the breath has progressed. Only at the half-vowel scale does the true FRC beat the shuffled positions
-(0.96 vs 0.91, p = 0.02), and only with the baseline FRC: with the FRC of the same acquisition the
-advantage disappears (0.93 vs 0.92, p = 0.38; notebook n°11).
+(0.97 vs 0.92, p = 0.01), and only with the baseline FRC: with the FRC of the same acquisition the
+advantage is no longer significant (0.95 vs 0.92, p = 0.16; notebook n°11).
 
 **Respiratory → Audio**: there is no compartmental or acoustic event at FRC. The readable relation is
-the slow common decline of signal level and lung volume within a sustained exhale (CCA 0.48 on
-held-out subjects, 0.13 once each recording's straight-line trend is removed; notebook n°8). In
+the slow common decline of signal level and lung volume within a sustained exhale (CCA 0.47 on
+held-out subjects, 0.10 once each recording's straight-line trend is removed; notebook n°8). In
 reading, a weak frame-level coupling beats phase-randomised surrogates in 15 of 35 subjects (the
 colleague's pipeline with its feature blocks revised in December 2026, notebook n°8).
 
@@ -143,7 +144,7 @@ empty (*appoggio*); they are the natural test of the shared level-volume trend.
 
 ## File Reference
 
-All outputs are in `data_target/healthy_subjects/m2_correlation/` (regenerated 2026-12-02 on the 536 files; copies of the 550-file version-3 run in `m2_correlation_v3_550/`, version 2 in `m2_correlation_v2/`):
+All outputs are in `data_target/healthy_subjects/m2_correlation/` (regenerated 2026-12-02 on the 540 files; copies of the 536-file and 550-file runs in `m2_correlation_v3_536/` and `m2_correlation_v3_550/`, version 2 in `m2_correlation_v2/`):
 
 | File | Content |
 |---|---|

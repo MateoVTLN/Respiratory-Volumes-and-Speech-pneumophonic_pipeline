@@ -32,14 +32,19 @@ in, so in a correctly aligned file the voice should almost never fall on an insp
 shifts the breathing data back and forth against the voice and looks for the shift where this happens
 least. In 14 of the 550 files the voice clearly falls on inspirations and a shift of one to five seconds
 would fix it, which means the timing sheet gave a wrong sync time for those files. These 14 files were
-moved to a separate folder, so the analyses now use 536 recordings. Notebook n°10 shows the test.
+moved to a separate folder. The newer copies of the timing sheets kept by the lab then gave the sync times of
+five recordings that had never been paired, two of them from the 40th subject, who was missing from the
+corpus. Four of them pass the same test, so the analyses now use 540 recordings from 40 subjects. The new
+subject is called S40, and the numbering of the other 39 is now fixed in the code so that it never changes.
+Notebook n°10 shows the test.
 
 The second one concerns the FRC level. Until now it came from a separate quiet-breathing recording made
 before the tasks. It can also be measured from the quiet breaths recorded just before each vowel, inside
 the same acquisition. This second value matches the marks placed by hand by the lab almost exactly, while
 the separate recording is more than half a litre off for six vowels. With this better reference, every
 conclusion stays the same, with one exception. The only result that looked specific to FRC, the classifier
-that compares the two halves of each vowel, loses its advantage completely. Notebook n°11 shows this.
+that compares the two halves of each vowel, loses its advantage, which is no longer significant. Notebook
+n°11 shows this.
 
 The third one deals with the fact that each subject gives two vowels. A mixed model treats the two vowels
 of the same person as related instead of independent. It confirms the slow decline of the signal level
@@ -80,8 +85,8 @@ compartments.
 
 The thesis asks one question: does the voice carry information about how the person is breathing? It
 continues the 2025 thesis of Bianca Zocco, which used the same lab, the same protocol and 40 healthy
-subjects. The paired corpus built with this pipeline holds 550 recordings from 39 of those subjects, and 536 of
-them pass the timing test of 2 December and are analysed.
+subjects. The paired corpus built with this pipeline now holds 540 analysed recordings from all 40 subjects, after the
+timing test of 2 December.
 
 ### The words used everywhere
 
@@ -443,34 +448,34 @@ This part explains the results listed in section 0 of the review. They come from
 the 14 files that failed the timing test, and from the notebooks run again on 2 December 2026.
 
 **Above and below FRC.** In the sustained vowels `a_2` and `a_3`, the pitch barely changes between the two
-parts, with d = 0.22. The signal level drops clearly, with d = −1.18. The rib-cage volume share rises
-clearly, with d = +1.16. Zocco's %RC dips only slightly, with d = −0.30. When each vowel is cut at a
-shuffled crossing instead of its own, the same shifts appear, with p between 0.12 and 0.62 over 200
+parts, with d = 0.21. The signal level drops clearly, with d = −1.17. The rib-cage volume share rises
+clearly, with d = +1.13. Zocco's %RC dips only slightly, with d = −0.32. When each vowel is cut at a
+shuffled crossing instead of its own, the same shifts appear, with p between 0.12 and 0.66 over 200
 shuffles. The same is true with the FRC level measured inside the same acquisition. These changes therefore follow the progress of the breath, not FRC. In version 2 the elderly men
 seemed to raise their pitch below FRC. With the corrected timing this effect is gone, and the men in
 general drift slightly upwards instead, which the shuffled cuts reproduce as well.
 
-**The FRC classifier.** Frame by frame, the classifier reaches an AUC of 0.71. With shuffled crossings it
-still reaches 0.68, with p = 0.13. The time-only reference reaches 0.92, which is better than the voice.
-When the frames of each half of the vowel are averaged together, the real crossing gives 0.96 against 0.91
-for shuffled crossings, with p = 0.02 over 200 shuffles. This small excess looked like the only hint of
+**The FRC classifier.** Frame by frame, the classifier reaches an AUC of 0.72. With shuffled crossings it
+still reaches 0.70, with p = 0.19. The time-only reference reaches 0.92, which is better than the voice.
+When the frames of each half of the vowel are averaged together, the real crossing gives 0.97 against 0.92
+for shuffled crossings, with p = 0.01 over 200 shuffles. This small excess looked like the only hint of
 something specific to FRC. With the FRC level measured inside the same acquisition, which matches the
-lab's own marks, it disappears: 0.93 against 0.92, with p = 0.38. It cannot be kept as a result.
+lab's own marks, it is no longer significant: 0.95 against 0.92, with p = 0.16. It cannot be kept as a result.
 
 **Predicting %RC from the voice.** A separate model fitted for each subject, and tested on a task of that
 subject it had not seen, gives a median R² of −0.11. A single model for all subjects, tested on subjects it
-had not seen, gives 0.01. For the rib-cage volume share, the two values are −0.45 and −0.11. The voice does
+had not seen, gives 0.01. For the rib-cage volume share, the two values are −0.45 and −0.12. The voice does
 not predict how the breathing is shared between the rib cage and the abdomen.
 
-**CCA.** On subjects that were not used to fit it, the CCA link is 0.48. With the mean of each recording
+**CCA.** On subjects that were not used to fit it, the CCA link is 0.47. With the mean of each recording
 removed it is 0.54, so the duration artifact of part 4.2 is not what drives it. With the straight-line
-trend of each recording removed, it falls to 0.13. The link is therefore mostly the slow, steady trend
+trend of each recording removed, it falls to 0.10. The link is therefore mostly the slow, steady trend
 inside each recording. Partial least squares, or PLS, is a related method that predicts one set of
 variables from another. When it predicts %RC from the audio, its R² is about zero.
 
 **Signal level and volume.** Inside one recording, the signal level and the change in chest-wall volume
 follow each other with a median correlation of 0.38, and about 0.6 in the sustained tasks. A mixed model
-on the two long vowels gives 0.64. Between recordings, no correlation is stronger than 0.32.
+on the two long vowels gives 0.63. Between recordings, no correlation is stronger than 0.32.
 
 **The reading task.** The colleague's test asks, for each reader, whether the voice and the breathing move
 together more than chance would allow. Chance is measured by scrambling the timing of one signal. With the
@@ -498,7 +503,7 @@ because it is far too small to be used as a prediction.
 
 **A slow shared trend.** During a sustained exhale, the signal level and the lung volume go down together.
 This is real, but it has nothing to do with FRC. On corpus version 3, the median correlation inside a
-recording is about 0.6 in the sustained tasks. The CCA gives 0.48 on new subjects, but only 0.13 once the
+recording is about 0.6 in the sustained tasks. The CCA gives 0.47 on new subjects, but only 0.10 once the
 trend of each recording is removed.
 
 A fair one-sentence summary of the healthy cohort follows from this. In untrained voices, a long vowel

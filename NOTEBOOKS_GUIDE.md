@@ -14,7 +14,8 @@ embedded so you can see how the data is processed end-to-end without running any
 > aligned on the sync pulse inside each render (up to version 2 it was 1.0 s late), with the version-2
 > changes kept (MFCCs re-aligned, signal level `level_db`, %RC as defined by Zocco `rc_contrib`,
 > spectral centroid in Hz). 14 of the 550 files fail a file-by-file physical synchronisation audit and
-> are kept aside (notebook n°10 §7), so the analyses use **536 recordings**. They include the timing
+> are kept aside (notebook n°10 §7); four recordings recovered from newer timing sheets pass it (§7b),
+> two of them from a 40th subject (S40), so the analyses use **540 recordings from 40 subjects**. They include the timing
 > controls (shuffled FRC crossings, time-only reference, detrended CCA) and, in notebook n°11, the
 > in-task FRC reference and mixed models. Numbers quoted below come from those runs.
 
@@ -86,7 +87,7 @@ kernel.)
 
 | Data | Location | Committed? | Used by |
 |------|----------|-----------|---------|
-| Paired HDF5 corpus (M1 output, 536 recordings, 39 subjects, feature version 3; 14 more in `paired_excluded_sync/`) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, 11, results_summary |
+| Paired HDF5 corpus (M1 output, 540 recordings, 40 subjects, feature version 3; 15 more in `paired_excluded_sync/`) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, 11, results_summary |
 | Subject metadata | `data_root/healthy_subjects/subjects_metadata.csv` | no (local) | 03–06, 08, 10, results_summary |
 | Raw audio `.wav` / OEP `.csv` / sync / Excel | `data_root/<batch>/<subject>/…` | **no** | the *real* M1 extraction; otherwise synthetic |
 
@@ -95,7 +96,7 @@ Because raw `.wav`/`.csv` recordings are **not** committed:
 * Notebooks **01, 07, 09** that need raw audio use **synthetic but physiologically plausible signals**
   (sustained vowel, vibrato vowel, vocal glide, alveolar trill, singing voices, synthetic OEP). The
   *exact same calls* work on real audio via `DataLoader(subject_folder).load_audio("a.wav")`.
-* Every other notebook (02–06, 08, 10, 11, results_summary) runs on the **real** 536-recording HDF5 corpus.
+* Every other notebook (02–06, 08, 10, 11, results_summary) runs on the **real** 540-recording HDF5 corpus.
   The paired HDF5 files also store the STFT / mel / MFCC matrices, so spectrograms come from real data
   too.
 
@@ -198,10 +199,11 @@ characterised **negative result** (per-subject R² −0.11, pooled 0.01).
 
 ### 06 — M3: FRC-state classification
 Binary target: is a frame above or below the subject's resting FRC (sustained `a_2`, `a_3`, genuine
-crossings)? AUC 0.71 per frame and 0.96 per half vowel, mostly through the spectral level, but the
+crossings)? AUC 0.72 per frame and 0.97 per half vowel, mostly through the spectral level, but the
 **time-only reference** reaches 0.92 and **shuffled crossings** give almost the same audio AUC
-(0.68, p = 0.13). Only the whole-half point beats the shuffled splits (0.96 vs 0.91, p = 0.02), with
-the baseline FRC; notebook n°11 shows that this advantage disappears with the same-acquisition FRC.
+(0.70, p = 0.19). Only the whole-half point beats the shuffled splits (0.97 vs 0.92, p = 0.01), with
+the baseline FRC; notebook n°11 shows that this advantage is no longer significant with the
+same-acquisition FRC.
 Per-subject AUC distribution, feature importance, AUC across framings, resolution↔accuracy sweep.
 
 ### 07 — Acoustic features & task analyzers
@@ -215,8 +217,8 @@ spectrum.
 Beyond pairwise correlation: stratified CCA (symmetric audio↔OEP) and PLS (audio→%RC) on
 within-subject z-scored voiced frames from sustained phonation (glissando `a_7` excluded),
 cross-validated by subject, in three variants (raw, demeaned and detrended within each recording).
-Canonical correlation 0.48 on held-out subjects (0.54 demeaned), carried by the signal level against
-the chest-wall volume, but 0.13 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
+Canonical correlation 0.47 on held-out subjects (0.54 demeaned), carried by the signal level against
+the chest-wall volume, but 0.10 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
 The colleague's per-recording pipelines (feature blocks revised in December 2026: volume, signal level
 and MFCC-0 added, constant phase angle removed) find no out-of-sample coupling in sustained phonation; in
 reading, a coupling learned early in the text holds at its end (0.30) and frame-to-frame changes beat the
@@ -235,16 +237,18 @@ counts, HDF5 inspection, the FRC-crossing diagnostic (genuine crossing of the re
 onset proxy; 86 % of sustained vowels cross), the version-2 corpus check (MFCC-0 vs frame power,
 r 0.53 → 0.94), the version-3 synchronisation check (OEP delay of version 2, voiced frames on
 inspiratory flow in reading: 21 % → 9 %) and the file-by-file synchronisation audit (voiced frames on
-inspiration against an OEP shift of −5 to +5 s): 14 of 550 files fail and are set aside.
+inspiration against an OEP shift of −5 to +5 s): 14 of 550 files fail and are set aside; of 5 recordings
+recovered from newer timing sheets, 4 pass (two from the 40th subject, S40; aliases are frozen in
+`pneumophonic_analysis/aliases.py`).
 
 ### 11 — Robustness checks
 Two choices behind every FRC result. **Which FRC?** The FRC taken from the quiet breaths just before the
 vowel in the same OEP acquisition matches the lab's hand-placed end-expiration marks (median −0.01 L),
 while the separate baseline recording is more than 0.5 L off for 6 vowels (S17 and S34 by about 1 L).
-With that reference 62 instead of 55 vowels cross FRC; the shuffled-crossing control is unchanged, and the
-whole-half classifier's FRC-specific excess disappears (p = 0.38 instead of 0.02). **Two vowels per
-subject:** mixed models with one random intercept per subject confirm the level decline (−1.7 dB), the
-slight %RC dip (−0.05) and the within-recording level–volume coupling (r = 0.64), and find no
+With that reference 64 instead of 57 vowels cross FRC; the shuffled-crossing control is unchanged, and the
+whole-half classifier's FRC-specific excess is no longer significant (p = 0.16 instead of 0.01). **Two vowels per
+subject:** mixed models with one random intercept per subject confirm the level decline (−1.6 dB), the
+slight %RC dip (−0.05) and the within-recording level–volume coupling (r = 0.63), and find no
 FRC-specific excess.
 
 ### results_summary — capstone
@@ -268,7 +272,7 @@ demeaned / detrended). Ends with the summary bullets and the conclusion.
 | `scripts/analyze_single_subject.py`, `scripts/analyze_trill_modulation.py` | 07 |
 | `scripts/analyze_batch.py`, `pipeline.py` (`run_pipeline`) | 07 (metrics bar) + 00 |
 | `scripts/analyze_multivariate_coupling.py`, `scripts/robust_pca_cca_pipeline.py`, `scripts/robust_predictive_dpls_pipeline.py` | 08 |
-| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py`, `scripts/reextract_corpus.py`, `scripts/audit_sync_physical.py` | 10 |
+| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py`, `scripts/reextract_corpus.py`, `scripts/audit_sync_physical.py`, `scripts/recover_timing_edges.py` | 10 |
 | `scripts/add_in_task_frc.py` | 11 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 

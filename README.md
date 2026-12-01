@@ -24,15 +24,16 @@ The pipeline operates in milestones:
 | **M5** | Planned | Compartmental body mapping from audio |
 | **Singers** | In progress | Operatic pre-cohort (2 singers, audio analysed, OEP pending) |
 
-Main findings on the healthy cohort (39 subjects, 536 paired recordings; details in `notebooks/`, start with
+Main findings on the healthy cohort (40 subjects, 540 paired recordings; details in `notebooks/`, start with
 `results_summary.ipynb`): during a sustained exhale the signal level and the chest-wall volume decline
-together (within-recording r ≈ 0.64, confirmed by a mixed model with one random intercept per subject), but
+together (within-recording r ≈ 0.63, confirmed by a mixed model with one random intercept per subject), but
 there is no acoustic or compartmental event at FRC itself, whichever FRC reference is used, and no
 frame-level mapping from the voice to the breathing in sustained phonation (%RC regression R² ≈ 0; the
 above/below-FRC classifier mostly reads how far the breath has progressed). In reading, a weak frame-level
 coupling beats phase-randomised surrogates in 15 of 35 subjects. These results come from corpus version 3,
 in which the OEP is aligned on the sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late);
-14 of the 550 version-3 files that fail a physical synchronisation audit are kept aside.
+14 of the 550 version-3 files that fail a physical synchronisation audit are kept aside, and four more
+recordings, two of them from a 40th subject, were recovered from newer copies of the timing sheets.
 
 ## Installation
 
@@ -119,6 +120,7 @@ pneumophonic_pipeline/
 │   ├── reextract_corpus.py             # Re-extract the whole corpus from the raw data (version 3)
 │   ├── audit_sync_physical.py          # Physical audio-OEP sync audit of every file; sets failures aside
 │   ├── add_in_task_frc.py              # Add the in-task FRC (quiet breaths of the same acquisition) to .h5 files
+│   ├── recover_timing_edges.py         # Recordings recovered from the newer timing sheets (respiratory archive)
 │   ├── plot_paired_features.py         # Interactive per-recording PDF plot
 │   ├── batch_plot_paired.py            # Batch PDF generation from HDF5
 │   ├── m2_correlation.py               # M2 correlation analysis (Levels 1-7)
@@ -241,6 +243,10 @@ the script, curves in notebook n°10 §7). Flagged files are moved out of the pa
 analysis ignores them; moving them back restores them. The second script adds `frc_volume_in_task` (files
 extracted since 2026-12-02 already have it); notebook n°11 compares it with the baseline FRC.
 
+`scripts/recover_timing_edges.py` compares each subject's timing sheet with the newer copy kept in the
+respiratory archive and re-extracts, with the newer falling edge, the recordings listed with `--only`
+(audit them before moving them into `paired/`; notebook n°10 §7b).
+
 ## Paired HDF5 Features (version 3)
 
 Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio grid, the full `stft`,
@@ -293,7 +299,8 @@ sync item.
 
 A physical check needs no reference: nobody phonates while breathing in, so at the true alignment voiced
 frames almost never fall on an inspiratory flow. `scripts/audit_sync_physical.py` applies it to every file;
-on corpus version 3 it set aside 14 of 550 files (notebook n°10 §7).
+on corpus version 3 it set aside 14 of 550 files (notebook n°10 §7), and 1 of the 5 recordings recovered from
+the newer timing sheets (§7b).
 
 ## References
 

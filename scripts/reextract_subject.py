@@ -41,17 +41,21 @@ def load_timing(xlsx, sheet='Timing'):
 
 
 def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
-              stop_margin=0.15, windows=None, verbose=True):
+              stop_margin=0.15, windows=None, verbose=True, falling_edges=None):
     """
     Re-extract one subject folder. Returns one summary dict per task.
 
     windows: optional {task: (start, stop)} in audio seconds. A listed task
     uses exactly that window with auto-trim OFF (used to reproduce a window
     that was hand-corrected earlier, e.g. FrRo a_2 without its trailing laugh).
+    falling_edges: optional {task: OEP falling edge (s)} replacing the value of
+    the subject's timing sheet (used for edges found only in the newer timing
+    sheets of the respiratory archive, see recover_timing_edges.py).
     """
     subj = Path(subj)
     out_dir = Path(out_dir)
     windows = windows or {}
+    falling_edges = falling_edges or {}
     sid = subj.name.split('_', 1)[1] if '_' in subj.name else subj.name
     xlsx = subj / f"{sid}_audio.xlsx"
     renders = subj / "renders"
@@ -86,7 +90,7 @@ def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
         oep_csv = f"csv/{sid}_{oep_suffix}.csv"
         if not (subj / oep_csv).exists():
             rows.append({**row, 'status': f'OEP csv missing ({oep_csv})'}); continue
-        falling = fe.get(task)
+        falling = falling_edges.get(task, fe.get(task))
         try:
             falling = float(falling)
         except (TypeError, ValueError):
