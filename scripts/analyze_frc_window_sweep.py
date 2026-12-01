@@ -60,10 +60,13 @@ MIN_FRAMES_PER_WINDOW = 3
 MIN_FRAMES_PER_CLASS = 20
 
 
-def build_recordings(paired_dir: Path, metadata: pd.DataFrame) -> Tuple[List[dict], List[str]]:
+def build_recordings(paired_dir: Path, metadata: pd.DataFrame,
+                     frc_source: str = 'baseline') -> Tuple[List[dict], List[str]]:
     """
     Per recording: subject-standardised voiced feature matrix Z (frames x features),
     the frame index of each voiced frame, the recording length and its crossing fraction.
+    frc_source='in_task' places the crossing at the in-task FRC (attribute
+    frc_volume_in_task) instead of the baseline FRC stored in delta_vcw_frc.
     """
     valid = set(metadata['subject_id'])
     raw, feature_cols = [], None
@@ -73,7 +76,15 @@ def build_recordings(paired_dir: Path, metadata: pd.DataFrame) -> Tuple[List[dic
         except Exception:
             continue
         sid, task = str(meta.get('subject_id')), meta.get('task_name')
-        if task not in FRC_TASKS or sid not in valid or 'delta_vcw_frc' not in df.columns:
+        if task not in FRC_TASKS or sid not in valid:
+            continue
+        if frc_source == 'in_task':
+            ref = float(meta.get('frc_volume_in_task', np.nan))
+            if not np.isfinite(ref):
+                continue
+            df = df.copy()
+            df['delta_vcw_frc'] = df['vcw'] - ref
+        if 'delta_vcw_frc' not in df.columns:
             continue
         if feature_cols is None:
             feature_cols = detect_feature_columns(df)

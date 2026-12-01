@@ -10,6 +10,13 @@ Main features:
 - VIP stability assessed with moving-block bootstrap (Zero-variance protected).
 - Fixed 55-year age split with YM / EM / YF / EF groups.
 - PDF generation for descriptive and statistical tables.
+
+Revised 2026-12-02 (the colleague has left the project): acoustic predictors use
+level_db (signal level, relative RMS, uncalibrated) instead of energy (scaled by
+1/duration between recordings) and include mfcc_0; the compartment target is
+rc_contrib (Zocco %RC, the share of the airflow coming from the rib cage)
+instead of pct_rc, whose change during an exhalation is set by geometry
+(volume share rises in any exhale) rather than by the compartment strategy.
 """
 
 from __future__ import annotations
@@ -60,7 +67,7 @@ TASK_CATEGORIES = {
     "SPEECH": {"f_1", "f_2", "f_3", "f_4", "f_5", "testo"},
 }
 
-TARGET_METRICS = ["pct_rc", "flow_cw"]
+TARGET_METRICS = ["rc_contrib", "flow_cw"]
 DEMOGRAPHIC_ORDER = ["YM", "EM", "YF", "EF"]
 
 
@@ -196,7 +203,7 @@ def assign_demographic_group(df: pd.DataFrame, age_threshold: int) -> pd.DataFra
 
 def get_feature_columns(df: pd.DataFrame) -> List[str]:
     """Select acoustic feature columns that are present in the dataframe."""
-    acoustic_candidates = ["f0", "energy", "spectral_centroid"] + [f"mfcc_{i}" for i in range(1, 14)]
+    acoustic_candidates = ["f0", "level_db", "spectral_centroid"] + [f"mfcc_{i}" for i in range(0, 13)]
     return [c for c in acoustic_candidates if c in df.columns]
 
 

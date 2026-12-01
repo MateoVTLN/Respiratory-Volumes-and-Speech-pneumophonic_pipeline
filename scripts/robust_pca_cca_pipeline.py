@@ -9,6 +9,18 @@ Main features:
 - Phase-randomized surrogate testing for dynamic tasks.
 - Fixed 55-year age split with YM / EM / YF / EF groups.
 - Descriptive feature-weight export, not causal interpretation.
+
+Feature blocks (revised 2026-12-02, after the colleague left the project):
+- acoustic: f0, level_db (signal level, relative RMS, uncalibrated), spectral
+  centroid, mfcc_0..mfcc_12. `energy` was replaced by level_db (energy is the
+  RMS of a unit-energy-normalised signal, so it scales with 1/duration between
+  recordings) and mfcc_0 was added (it carries the level-volume trend).
+- respiratory: delta_vcw (chest-wall volume relative to the start), flow_cw,
+  pct_rc (rib-cage volume share), rc_contrib (Zocco %RC). The former
+  `phase_angle` was removed: it was the Hilbert phase of pct_rc minus that of
+  pct_ab, and pct_ab = 1 - pct_rc exactly, so it was the constant pi (pure
+  rounding noise after scaling). rc_contrib is the dynamic compartment measure
+  it stood for.
 """
 
 from __future__ import annotations
@@ -24,7 +36,6 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import seaborn as sns
-from scipy.signal import hilbert
 from scipy.stats import ttest_ind, ttest_rel
 from sklearn.cross_decomposition import CCA
 from sklearn.decomposition import PCA
@@ -204,23 +215,11 @@ def assign_demographic_group(df: pd.DataFrame, age_threshold: int) -> pd.DataFra
 
 def get_feature_columns(df: pd.DataFrame) -> Tuple[List[str], List[str]]:
     """Select acoustic and respiratory feature columns that are present in the dataframe."""
-    acoustic_candidates = ["f0", "energy", "spectral_centroid"] + [f"mfcc_{i}" for i in range(1, 14)]
-    respiratory_candidates = ["flow_cw", "pct_rc", "phase_angle"]
+    acoustic_candidates = ["f0", "level_db", "spectral_centroid"] + [f"mfcc_{i}" for i in range(0, 13)]
+    respiratory_candidates = ["delta_vcw", "flow_cw", "pct_rc", "rc_contrib"]
     acoustic_cols = [c for c in acoustic_candidates if c in df.columns]
     respiratory_cols = [c for c in respiratory_candidates if c in df.columns]
     return acoustic_cols, respiratory_cols
-
-
-def add_phase_angle(df: pd.DataFrame) -> pd.DataFrame:
-    """Add the phase-angle feature if the required respiratory variables are available."""
-    df = df.copy()
-    if "pct_rc" in df.columns and "pct_ab" in df.columns:
-        rc_centered = df["pct_rc"] - df["pct_rc"].mean()
-        ab_centered = df["pct_ab"] - df["pct_ab"].mean()
-        analytic_rc = hilbert(rc_centered.to_numpy(dtype=float))
-        analytic_ab = hilbert(ab_centered.to_numpy(dtype=float))
-        df["phase_angle"] = np.unwrap(np.angle(analytic_rc) - np.angle(analytic_ab))
-    return df
 
 
 def prepare_analysis_matrix(
@@ -230,8 +229,8 @@ def prepare_analysis_matrix(
 ) -> Optional[Tuple[np.ndarray, np.ndarray, List[str], List[str]]]:
     """Build X and Y matrices for one subject, preserving signal continuity."""
     
-    # 1. DSP Corrected: calculate phase angle before filtering voiced frames
-    df_continuous = add_phase_angle(df)
+    # 1. Work on the continuous signal before filtering voiced frames
+    df_continuous = df.copy()
 
     acoustic_cols, respiratory_cols = get_feature_columns(df_continuous)
     if not acoustic_cols or not respiratory_cols:

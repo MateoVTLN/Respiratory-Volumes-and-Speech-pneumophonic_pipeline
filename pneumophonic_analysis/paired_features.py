@@ -342,6 +342,43 @@ def phase_rc_contribution(vrc: np.ndarray, vcw: np.ndarray, min_range: float = 0
     return float(np.polyfit(vcw[ok], vrc[ok], 1)[0])
 
 
+def estimate_in_task_frc(
+    vcw: np.ndarray,
+    fs: float,
+    end_sample: int,
+    max_breaths: int = 6,
+    min_breaths: int = 2,
+    min_distance_sec: float = 2.0,
+    min_prominence: float = 0.05,
+    guard_sec: float = 0.5,
+) -> Tuple[float, int]:
+    """
+    FRC from the quiet breaths recorded inside the SAME OEP acquisition, before the task.
+
+    The baseline FRC (frc_volume) comes from a separate quiet-breathing recording,
+    so a posture change or a marker shift between the two recordings moves the
+    whole volume scale (GiDe's baseline sits about 1 L above the end-expiratory
+    level of its own vowel acquisitions). Here the reference is the median volume
+    of the end-expiratory troughs found in vcw[:end_sample], where end_sample is
+    the OEP sample of the start of the analysed audio window. The last
+    `max_breaths` troughs are used (the trough just before the task inhalation
+    included); troughs closer than `guard_sec` to the window start are ignored.
+
+    Returns (frc, n_troughs); frc is NaN when fewer than `min_breaths` troughs exist.
+    """
+    from scipy.signal import find_peaks
+    seg = np.asarray(vcw, dtype=float)[:max(0, int(end_sample))]
+    seg = seg[np.isfinite(seg)]
+    if len(seg) < int(3 * fs):
+        return float('nan'), 0
+    troughs, _ = find_peaks(-seg, distance=max(1, int(min_distance_sec * fs)),
+                            prominence=min_prominence)
+    troughs = troughs[troughs < len(seg) - int(guard_sec * fs)][-max_breaths:]
+    if len(troughs) < min_breaths:
+        return float('nan'), int(len(troughs))
+    return float(np.median(seg[troughs])), int(len(troughs))
+
+
 def add_derived_columns(df: pd.DataFrame, fps: float) -> pd.DataFrame:
     """
     Add the derived columns of feature version 2 to a paired DataFrame:
@@ -718,6 +755,18 @@ class PairedFeatureExtractor:
         if np.isfinite(frc_volume) and 'vcw' in df.columns:
             df['delta_vcw_frc'] = df['vcw'] - frc_volume
 
+        # ---- 8c. In-task FRC: quiet breaths before the task, same acquisition ----
+        # Stored as an attribute only (delta_vcw_frc keeps the baseline FRC);
+        # used as a sensitivity reference (notebook n°11).
+        frc_in_task, frc_in_task_n = float('nan'), 0
+        try:
+            _start = self.synchronizer.convert_audio_time_to_oep_sample(
+                audio_start_sec, sync_result, fs_oep)
+            frc_in_task, frc_in_task_n = estimate_in_task_frc(
+                oep_df[oep_col_vcw].values, fs_oep, _start)
+        except Exception as _e:
+            logger.warning(f"  no in-task FRC ({_e})")
+
         metadata = {
             'subject_id': loader.subject_id,
             'task_name': task_name,
@@ -735,6 +784,8 @@ class PairedFeatureExtractor:
             'audio_sync_source': audio_sync_used,
             'audio_falling_edge_sec': float(audio_falling_time),
             'frc_volume': frc_volume,
+            'frc_volume_in_task': frc_in_task,
+            'frc_in_task_n_breaths': frc_in_task_n,
             'feature_version': FEATURE_VERSION,
             'voice_type': voice_type or 'speech',
             'f0_method': audio_processor.config.pitch.method,

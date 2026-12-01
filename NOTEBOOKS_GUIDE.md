@@ -10,11 +10,13 @@ embedded so you can see how the data is processed end-to-end without running any
 > and read downward. The notebooks already contain their output figures and an **Observations** block
 > under every plot, so you can read them like an illustrated report.
 
-> **Status (2026-12-01).** All notebooks were re-executed on the **version-3 corpus**: the OEP is now
+> **Status (2026-12-02).** All notebooks were re-executed on the **version-3 corpus**: the OEP is now
 > aligned on the sync pulse inside each render (up to version 2 it was 1.0 s late), with the version-2
 > changes kept (MFCCs re-aligned, signal level `level_db`, %RC as defined by Zocco `rc_contrib`,
-> spectral centroid in Hz). They include the timing controls (shuffled FRC crossings, time-only
-> reference, detrended CCA). Numbers quoted below come from those runs.
+> spectral centroid in Hz). 14 of the 550 files fail a file-by-file physical synchronisation audit and
+> are kept aside (notebook n°10 §7), so the analyses use **536 recordings**. They include the timing
+> controls (shuffled FRC crossings, time-only reference, detrended CCA) and, in notebook n°11, the
+> in-task FRC reference and mixed models. Numbers quoted below come from those runs.
 
 ---
 
@@ -84,7 +86,7 @@ kernel.)
 
 | Data | Location | Committed? | Used by |
 |------|----------|-----------|---------|
-| Paired HDF5 corpus (M1 output, 550 recordings, 39 subjects, feature version 2) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, results_summary |
+| Paired HDF5 corpus (M1 output, 536 recordings, 39 subjects, feature version 3; 14 more in `paired_excluded_sync/`) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, 11, results_summary |
 | Subject metadata | `data_root/healthy_subjects/subjects_metadata.csv` | no (local) | 03–06, 08, 10, results_summary |
 | Raw audio `.wav` / OEP `.csv` / sync / Excel | `data_root/<batch>/<subject>/…` | **no** | the *real* M1 extraction; otherwise synthetic |
 
@@ -93,7 +95,7 @@ Because raw `.wav`/`.csv` recordings are **not** committed:
 * Notebooks **01, 07, 09** that need raw audio use **synthetic but physiologically plausible signals**
   (sustained vowel, vibrato vowel, vocal glide, alveolar trill, singing voices, synthetic OEP). The
   *exact same calls* work on real audio via `DataLoader(subject_folder).load_audio("a.wav")`.
-* Every other notebook (02–06, 08, 10, results_summary) runs on the **real** 550-recording HDF5 corpus.
+* Every other notebook (02–06, 08, 10, 11, results_summary) runs on the **real** 536-recording HDF5 corpus.
   The paired HDF5 files also store the STFT / mel / MFCC matrices, so spectrograms come from real data
   too.
 
@@ -134,7 +136,8 @@ For singers, pass the voice type so the pitch range fits the voice:
 | 07 | [acoustic_features_and_tasks](notebooks/07_acoustic_features_and_tasks.ipynb) | `acoustic_features.py`, `segmentation.py`, `task_analyzers.py`, `visualization.py`, `analyze_single_subject.py`, `analyze_trill_modulation.py` | synthetic | 11 |
 | 08 | [M3_multivariate_coupling](notebooks/08_M3_multivariate_coupling.ipynb) | `analyze_multivariate_coupling.py` (CCA, PLS) + colleague `robust_pca_cca_pipeline.py`, `robust_predictive_dpls_pipeline.py` | real | 5 |
 | 09 | [singer_acoustic_features](notebooks/09_singer_acoustic_features.ipynb) | `singer_acoustc_features.py` | synthetic | 9 |
-| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py`, `reextract_corpus.py` | real | 6 |
+| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py`, `reextract_corpus.py`, `audit_sync_physical.py` | real | 7 |
+| 11 | [robustness_checks](notebooks/11_robustness_checks.ipynb) | `add_in_task_frc.py`, `analyze_l3_stratified.py` (in-task FRC, excess shift), `effect_size.mixed_intercept_test` | real (+ raw OEP on M:) | 5 |
 | — | [results_summary](notebooks/results_summary.ipynb) | the capstone: one section per result, with its control | real | 9 |
 
 There is also [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb),
@@ -184,7 +187,7 @@ Standardized effect sizes (Cohen's d, robust d, Wilcoxon r, bootstrap CIs, sign-
 Young/Elder × Male/Female stratification of the above/below-FRC shift for F0, signal level, volume
 share and %RC, each compared with the **shuffled-crossing control** (every vowel split at another
 vowel's crossing position). Level −1.2 and share +1.2 in every group, but the shuffled splits give the
-same values (p ≥ 0.15): the shifts follow the progression of the breath, not FRC. Also the
+same values (p ≥ 0.12): the shifts follow the progression of the breath, not FRC. Also the
 cross-domain correlations by task and the glide `a_7` analysis.
 
 ### 05 — M3: Compartmental regression
@@ -197,8 +200,8 @@ characterised **negative result** (per-subject R² −0.11, pooled 0.01).
 Binary target: is a frame above or below the subject's resting FRC (sustained `a_2`, `a_3`, genuine
 crossings)? AUC 0.71 per frame and 0.96 per half vowel, mostly through the spectral level, but the
 **time-only reference** reaches 0.92 and **shuffled crossings** give almost the same audio AUC
-(0.67, p = 0.13). Only the whole-half point beats the shuffled splits, at the edge of significance
-(0.96 vs 0.91, p = 0.05).
+(0.68, p = 0.13). Only the whole-half point beats the shuffled splits (0.96 vs 0.91, p = 0.02), with
+the baseline FRC; notebook n°11 shows that this advantage disappears with the same-acquisition FRC.
 Per-subject AUC distribution, feature importance, AUC across framings, resolution↔accuracy sweep.
 
 ### 07 — Acoustic features & task analyzers
@@ -212,10 +215,12 @@ spectrum.
 Beyond pairwise correlation: stratified CCA (symmetric audio↔OEP) and PLS (audio→%RC) on
 within-subject z-scored voiced frames from sustained phonation (glissando `a_7` excluded),
 cross-validated by subject, in three variants (raw, demeaned and detrended within each recording).
-Canonical correlation 0.47 on held-out subjects (0.54 demeaned), carried by the signal level against
-the chest-wall volume, but 0.11 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
-The colleague's per-recording pipelines find no out-of-sample coupling in sustained phonation; in
-reading, a weak frame-level coupling beats the surrogates in 14 of 37 subjects.
+Canonical correlation 0.48 on held-out subjects (0.54 demeaned), carried by the signal level against
+the chest-wall volume, but 0.13 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
+The colleague's per-recording pipelines (feature blocks revised in December 2026: volume, signal level
+and MFCC-0 added, constant phase angle removed) find no out-of-sample coupling in sustained phonation; in
+reading, a coupling learned early in the text holds at its end (0.30) and frame-to-frame changes beat the
+surrogates in 15 of 35 subjects.
 
 ### 09 — Singer-specific acoustic features
 The operatic extension (`singer_acoustc_features.py`): vibrato (rate/extent/regularity), singer's-formant
@@ -228,8 +233,19 @@ vibrato depth, formant estimates blurred at high pitch.
 Cohort age distribution by sex, extraction-coverage heatmap (subject × task), per-task recording
 counts, HDF5 inspection, the FRC-crossing diagnostic (genuine crossing of the resting FRC vs the
 onset proxy; 86 % of sustained vowels cross), the version-2 corpus check (MFCC-0 vs frame power,
-r 0.53 → 0.94) and the version-3 synchronisation check (OEP delay of version 2, voiced frames on
-inspiratory flow in reading: 21 % → 9 %).
+r 0.53 → 0.94), the version-3 synchronisation check (OEP delay of version 2, voiced frames on
+inspiratory flow in reading: 21 % → 9 %) and the file-by-file synchronisation audit (voiced frames on
+inspiration against an OEP shift of −5 to +5 s): 14 of 550 files fail and are set aside.
+
+### 11 — Robustness checks
+Two choices behind every FRC result. **Which FRC?** The FRC taken from the quiet breaths just before the
+vowel in the same OEP acquisition matches the lab's hand-placed end-expiration marks (median −0.01 L),
+while the separate baseline recording is more than 0.5 L off for 6 vowels (S17 and S34 by about 1 L).
+With that reference 62 instead of 55 vowels cross FRC; the shuffled-crossing control is unchanged, and the
+whole-half classifier's FRC-specific excess disappears (p = 0.38 instead of 0.02). **Two vowels per
+subject:** mixed models with one random intercept per subject confirm the level decline (−1.7 dB), the
+slight %RC dip (−0.05) and the within-recording level–volume coupling (r = 0.64), and find no
+FRC-specific excess.
 
 ### results_summary — capstone
 One section per result with its control: the four above/below-FRC shifts and the shuffled control,
@@ -252,7 +268,8 @@ demeaned / detrended). Ends with the summary bullets and the conclusion.
 | `scripts/analyze_single_subject.py`, `scripts/analyze_trill_modulation.py` | 07 |
 | `scripts/analyze_batch.py`, `pipeline.py` (`run_pipeline`) | 07 (metrics bar) + 00 |
 | `scripts/analyze_multivariate_coupling.py`, `scripts/robust_pca_cca_pipeline.py`, `scripts/robust_predictive_dpls_pipeline.py` | 08 |
-| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py` | 10 |
+| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py`, `scripts/reextract_corpus.py`, `scripts/audit_sync_physical.py` | 10 |
+| `scripts/add_in_task_frc.py` | 11 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 
 Core modules `config`, `io_utils`, `sync`, `audio_processing`, `acoustic_features`, `segmentation`,
@@ -333,6 +350,10 @@ One example of each is embedded in the notebook(s) listed.
 | Per-task recording-count bar | 10 |
 | Volume relative to resting FRC, genuine vs proxy crossing | 10 |
 | MFCC-alignment histogram (corpus version 2 check) | 10 |
+| Voiced-on-inspiration share against the OEP shift (sync audit) | 10 |
+| In-task FRC vs lab marks, baseline-minus-in-task FRC bars, acquisition with both FRC levels | 11 |
+| Crossing position with two FRC references; control d with shuffled bands | 11 |
+| Mixed-model vs naive estimates (forest); a_2 vs a_3 coupling per subject | 11 |
 
 ---
 

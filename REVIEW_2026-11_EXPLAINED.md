@@ -23,6 +23,31 @@ numbers. The conclusions did not change, but two details did. The only hint of a
 weaker, and in the reading task a weak link between the voice and the breathing now appears from one
 moment to the next in about a third of the subjects.
 
+## Update of 2 December 2026
+
+Three further checks were made and are written up in the notebooks.
+
+The first one tests the timing of every file on its own. Nobody can make a voiced sound while breathing
+in, so in a correctly aligned file the voice should almost never fall on an inspiration. A new script
+shifts the breathing data back and forth against the voice and looks for the shift where this happens
+least. In 14 of the 550 files the voice clearly falls on inspirations and a shift of one to five seconds
+would fix it, which means the timing sheet gave a wrong sync time for those files. These 14 files were
+moved to a separate folder, so the analyses now use 536 recordings. Notebook n°10 shows the test.
+
+The second one concerns the FRC level. Until now it came from a separate quiet-breathing recording made
+before the tasks. It can also be measured from the quiet breaths recorded just before each vowel, inside
+the same acquisition. This second value matches the marks placed by hand by the lab almost exactly, while
+the separate recording is more than half a litre off for six vowels. With this better reference, every
+conclusion stays the same, with one exception. The only result that looked specific to FRC, the classifier
+that compares the two halves of each vowel, loses its advantage completely. Notebook n°11 shows this.
+
+The third one deals with the fact that each subject gives two vowels. A mixed model treats the two vowels
+of the same person as related instead of independent. It confirms the slow decline of the signal level
+with the lung volume and finds nothing specific to FRC.
+
+At the same time the colleague's two scripts were corrected, since the colleague has left the project, and
+the vibrato regularity of the CANTO notebook 02 was corrected and the notebook run again.
+
 ## In short
 
 In June 2026, the analyses seemed to show two things. The voice seemed to change when the lungs went
@@ -55,7 +80,8 @@ compartments.
 
 The thesis asks one question: does the voice carry information about how the person is breathing? It
 continues the 2025 thesis of Bianca Zocco, which used the same lab, the same protocol and 40 healthy
-subjects. The paired corpus built with this pipeline holds 550 recordings from 39 of those subjects.
+subjects. The paired corpus built with this pipeline holds 550 recordings from 39 of those subjects, and 536 of
+them pass the timing test of 2 December and are analysed.
 
 ### The words used everywhere
 
@@ -386,67 +412,70 @@ is possible because the baseline is a separate recording.
 had been standardised inside each recording, so all their averages were zero. They now use the raw
 coefficients.
 
-### Flagged but not changed
+### Flagged first, fixed on 2 December
 
-**The colleague's phase angle.** The colleague's CCA script uses a "phase angle" built from the rib-cage
-share and the abdomen share. Since these two shares always add up to exactly one, the angle is the same
-number, π, in every frame, apart from rounding errors. It carries no information. The feature groups of
-that script also leave out the chest-wall volume change, MFCC-0 and the signal level, which are the
-features that carry the link in the repository's own CCA.
+**The colleague's phase angle.** The colleague's CCA script used a "phase angle" built from the rib-cage
+share and the abdomen share. Since these two shares always add up to exactly one, the angle was the same
+number, π, in every frame, apart from rounding errors, and carried no information. The feature groups of
+that script also left out the chest-wall volume change, MFCC-0 and the signal level, which are the
+features that carry the link in the repository's own CCA. The angle was removed and the missing features
+were added, together with Zocco's %RC.
 
-**The CANTO notebook 02.** It computes the vibrato regularity as the power of the single highest frequency
-bin divided by the total power. The result then depends on where the true peak falls between two bins,
-which is the problem the old repository module had. This notebook lives outside the repository and was
-left as it is.
+**The CANTO notebook 02.** It computed the vibrato regularity as the power of the single highest frequency
+bin divided by the total power, so the result depended on the length of the note and on where the true
+peak fell between two bins. It now uses the same measure as the repository module, and the notebook was
+run again. A comment that called the 0.60 setting an octave-jump cost was also corrected: in Praat's order
+of arguments it is the voiced and unvoiced cost.
+
+**Two vowels per subject.** The statistics now include mixed models, which treat the two vowels of the same
+person as related.
 
 ### Still open
 
 The singer pipeline still needs a task map read from the CANTO tables, the extraction of several segments
-from each file, the OEP files exported as CSV, and one quiet-breathing baseline per singer. The statistics
-should also account for each subject giving two vowels, either with a mixed model or by averaging per
-subject.
+from each file, the OEP files exported as CSV, and one quiet-breathing baseline per singer.
 
 ---
 
 ## 6. What the results say now
 
-This part explains the results listed in section 0 of the review. They come from corpus version 3 and from
-the notebooks run again on 1 December 2026.
+This part explains the results listed in section 0 of the review. They come from corpus version 3, without
+the 14 files that failed the timing test, and from the notebooks run again on 2 December 2026.
 
 **Above and below FRC.** In the sustained vowels `a_2` and `a_3`, the pitch barely changes between the two
 parts, with d = 0.22. The signal level drops clearly, with d = −1.18. The rib-cage volume share rises
-clearly, with d = +1.18. Zocco's %RC dips only slightly, with d = −0.30. When each vowel is cut at a
-shuffled crossing instead of its own, the same shifts appear, with p between 0.15 and 0.65 over 200
-shuffles. These changes therefore follow the progress of the breath, not FRC. In version 2 the elderly men
+clearly, with d = +1.16. Zocco's %RC dips only slightly, with d = −0.30. When each vowel is cut at a
+shuffled crossing instead of its own, the same shifts appear, with p between 0.12 and 0.62 over 200
+shuffles. The same is true with the FRC level measured inside the same acquisition. These changes therefore follow the progress of the breath, not FRC. In version 2 the elderly men
 seemed to raise their pitch below FRC. With the corrected timing this effect is gone, and the men in
 general drift slightly upwards instead, which the shuffled cuts reproduce as well.
 
 **The FRC classifier.** Frame by frame, the classifier reaches an AUC of 0.71. With shuffled crossings it
-still reaches 0.67, with p = 0.13. The time-only reference reaches 0.92, which is better than the voice.
+still reaches 0.68, with p = 0.13. The time-only reference reaches 0.92, which is better than the voice.
 When the frames of each half of the vowel are averaged together, the real crossing gives 0.96 against 0.91
-for shuffled crossings, with p = 0.05 over 200 shuffles. This small excess is the only hint of something
-specific to FRC. It is now at the very edge of significance, so it must be confirmed on new data before
-anything is built on it.
+for shuffled crossings, with p = 0.02 over 200 shuffles. This small excess looked like the only hint of
+something specific to FRC. With the FRC level measured inside the same acquisition, which matches the
+lab's own marks, it disappears: 0.93 against 0.92, with p = 0.38. It cannot be kept as a result.
 
 **Predicting %RC from the voice.** A separate model fitted for each subject, and tested on a task of that
 subject it had not seen, gives a median R² of −0.11. A single model for all subjects, tested on subjects it
-had not seen, gives 0.01. For the rib-cage volume share, the two values are −0.47 and −0.15. The voice does
+had not seen, gives 0.01. For the rib-cage volume share, the two values are −0.45 and −0.11. The voice does
 not predict how the breathing is shared between the rib cage and the abdomen.
 
-**CCA.** On subjects that were not used to fit it, the CCA link is 0.47. With the mean of each recording
+**CCA.** On subjects that were not used to fit it, the CCA link is 0.48. With the mean of each recording
 removed it is 0.54, so the duration artifact of part 4.2 is not what drives it. With the straight-line
-trend of each recording removed, it falls to 0.11. The link is therefore mostly the slow, steady trend
+trend of each recording removed, it falls to 0.13. The link is therefore mostly the slow, steady trend
 inside each recording. Partial least squares, or PLS, is a related method that predicts one set of
 variables from another. When it predicts %RC from the audio, its R² is about zero.
 
 **Signal level and volume.** Inside one recording, the signal level and the change in chest-wall volume
-follow each other with a median correlation of 0.38, and about 0.6 in the sustained tasks. Between
-recordings, no correlation is stronger than 0.33.
+follow each other with a median correlation of 0.38, and about 0.6 in the sustained tasks. A mixed model
+on the two long vowels gives 0.64. Between recordings, no correlation is stronger than 0.32.
 
 **The reading task.** The colleague's test asks, for each reader, whether the voice and the breathing move
 together more than chance would allow. Chance is measured by scrambling the timing of one signal. With the
-corrected timing, 14 of the 37 readers pass this test, where chance alone would give about two. None
-passed before the fix. So in connected speech a weak moment-to-moment link appears once the two
+corrected timing and the corrected feature groups, 15 of the 35 readers pass this test, where chance alone
+would give about two. None passed before the timing fix. So in connected speech a weak moment-to-moment link appears once the two
 recordings are properly aligned, even though it is far too weak to predict the breathing.
 
 ---
@@ -460,7 +489,7 @@ level taken from the baseline and the fix for the sync pulse leaking into the au
 and flows follow Zocco's method, with the 10 Hz filter, the 0.916 calibration factor and two compartments.
 
 **The decision on `a_7`.** Treating the glide as a task of its own still holds. Inside the glide, the pitch
-and the volume are strongly linked, with r of about −0.84. This link comes from the task itself: the
+and the volume are strongly linked, with r of about −0.89. This link comes from the task itself: the
 person sweeps the pitch on purpose while the lungs empty, so the two change together.
 
 **No moment-to-moment mapping.** The regression, the PLS and the colleague's tests all agree that the voice
@@ -469,7 +498,7 @@ because it is far too small to be used as a prediction.
 
 **A slow shared trend.** During a sustained exhale, the signal level and the lung volume go down together.
 This is real, but it has nothing to do with FRC. On corpus version 3, the median correlation inside a
-recording is about 0.6 in the sustained tasks. The CCA gives 0.47 on new subjects, but only 0.11 once the
+recording is about 0.6 in the sustained tasks. The CCA gives 0.48 on new subjects, but only 0.13 once the
 trend of each recording is removed.
 
 A fair one-sentence summary of the healthy cohort follows from this. In untrained voices, a long vowel

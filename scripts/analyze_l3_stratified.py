@@ -476,8 +476,16 @@ def collect_recordings_for_control(
     paired_dir: Path,
     metadata: pd.DataFrame,
     tasks: List[str] = FRC_TASKS,
+    frc_source: str = 'baseline',
 ) -> List[dict]:
-    """Sustained recordings with a GENUINE FRC crossing (kept in memory for the control)."""
+    """
+    Sustained recordings with a GENUINE FRC crossing (kept in memory for the control).
+
+    frc_source='baseline' uses delta_vcw_frc as stored (FRC of the separate
+    quiet-breathing recording); 'in_task' rebuilds it from the attribute
+    frc_volume_in_task (quiet breaths before the vowel in the same acquisition,
+    added by scripts/add_in_task_frc.py).
+    """
     valid = set(metadata['subject_id'])
     recs = []
     for h5 in sorted(Path(paired_dir).rglob('*.h5')):
@@ -486,7 +494,15 @@ def collect_recordings_for_control(
         except Exception:
             continue
         sid, task = attrs.get('subject_id'), attrs.get('task_name')
-        if task not in tasks or sid not in valid or 'delta_vcw_frc' not in df.columns:
+        if task not in tasks or sid not in valid:
+            continue
+        if frc_source == 'in_task':
+            ref = float(attrs.get('frc_volume_in_task', np.nan))
+            if not np.isfinite(ref):
+                continue
+            df = df.copy()
+            df['delta_vcw_frc'] = df['vcw'] - ref
+        if 'delta_vcw_frc' not in df.columns:
             continue
         cross = find_genuine_frc_crossing(df['delta_vcw_frc'].values)
         if cross is None or cross < 20 or len(df) - cross < 20:
@@ -496,6 +512,37 @@ def collect_recordings_for_control(
         recs.append(dict(subject_id=str(sid), task=task, df=df, cross=cross,
                          frac=cross / len(df)))
     return recs
+
+
+def excess_shift_table(recs: List[dict]) -> pd.DataFrame:
+    """
+    One row per recording: the below-minus-above shift at the genuine FRC
+    crossing, the mean shift when the SAME recording is split at every crossing
+    fraction of the pool (its null expectation), and their difference
+    ('excess', the part of the shift that belongs to the FRC position).
+    A mixed model on the excess (effect_size.mixed_intercept_test) then tests
+    FRC specificity with each subject's two vowels treated as related.
+    """
+    fr = np.array([r['frac'] for r in recs])
+    rows = []
+    for r in recs:
+        n = len(r['df'])
+
+        def shift(q):
+            c = min(max(int(round(q * n)), 20), n - 20)
+            f = compute_segment_features(r['df'].iloc[:c], r['df'].iloc[c:])
+            return None if f is None else {k: f[f'{k}_below'] - f[f'{k}_above']
+                                           for k in FEATURES if f'{k}_above' in f}
+        g = shift(r['frac'])
+        if g is None:
+            continue
+        null = [s for s in (shift(q) for q in fr) if s is not None]
+        row = {'subject_id': r['subject_id'], 'task': r['task'], 'frac': r['frac']}
+        for k in g:
+            nk = np.nanmean([s[k] for s in null]) if null else np.nan
+            row[f'{k}_genuine'], row[f'{k}_null'], row[f'{k}_excess'] = g[k], nk, g[k] - nk
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
 def _shift_table(recs: List[dict], fracs: np.ndarray) -> pd.DataFrame:
@@ -828,6 +875,33 @@ def main() -> None:
             f"null={r['d_null_mean']:+.2f} [{r['d_null_lo']:+.2f},{r['d_null_hi']:+.2f}]  "
             f"p_perm={r['p_perm']:.3f}  per-subject d={r['d_genuine_per_subject']:+.2f}"
         )
+
+    # Same control with the in-task FRC, and mixed models on the per-recording excess
+    from pneumophonic_analysis.effect_size import mixed_intercept_test
+    mixed_rows = []
+    for source in ('baseline', 'in_task'):
+        rs = recs if source == 'baseline' else collect_recordings_for_control(
+            args.paired_dir, metadata, tasks=args.tasks, frc_source='in_task')
+        if not rs:
+            continue
+        if source == 'in_task':
+            frc_split_control(rs, n_perm=args.n_perm).to_csv(
+                args.output_dir / 'frc_split_control_in_task.csv', index=False)
+        ex = excess_shift_table(rs)
+        ex.to_csv(args.output_dir / f'frc_excess_shift_{source}.csv', index=False)
+        for feat in FEATURES:
+            for kind in ('genuine', 'excess'):
+                col = f'{feat}_{kind}'
+                if col in ex:
+                    mixed_rows.append({'frc_source': source, 'feature': feat, 'quantity': kind,
+                                       **mixed_intercept_test(ex, col, fixed='C(task, Sum)')})
+    if mixed_rows:
+        mixed = pd.DataFrame(mixed_rows)
+        mixed.to_csv(args.output_dir / 'frc_mixed_models.csv', index=False)
+        logger.info("\nMixed models (random intercept per subject), excess of the genuine FRC split:")
+        for _, r in mixed[mixed['quantity'] == 'excess'].iterrows():
+            logger.info(f"  {r['frc_source']:8s} {r['feature']:10s} excess={r['mixed_mean']:+.4g} "
+                        f"[{r['mixed_ci_lo']:+.4g},{r['mixed_ci_hi']:+.4g}] p={r['mixed_p']:.3f}")
 
     logger.info(f"\nDone — see {args.output_dir}")
 

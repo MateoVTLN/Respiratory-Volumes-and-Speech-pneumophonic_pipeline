@@ -214,3 +214,62 @@ def interpret_cohen_d(d: float) -> str:
         return "medium"
     else:
         return "large"
+
+# ---------------------------------------------------------------------------
+# Repeated measures: several recordings per subject
+# ---------------------------------------------------------------------------
+
+def mixed_intercept_test(df, value: str, group: str = 'subject_id',
+                         fixed: Optional[str] = None) -> dict:
+    """
+    Mean of `value` across the cohort when each subject contributes several
+    recordings (e.g. the two sustained vowels a_2 and a_3, or several takes of
+    a singer). A linear mixed model with a random intercept per subject,
+
+        value ~ 1 [+ fixed]  +  (1 | subject),
+
+    weighs subjects instead of treating every recording as independent.
+    `fixed` is an optional extra fixed-effect term in patsy syntax, e.g.
+    "C(task, Sum)" (sum coding keeps the intercept as the grand mean).
+
+    Returns a dict with the mixed-model intercept (estimate, se, 95 % CI, p),
+    the intra-class correlation (share of variance between subjects), and for
+    comparison the naive one-sample t-test over recordings and the t-test over
+    per-subject means.
+    """
+    import pandas as pd
+    import statsmodels.formula.api as smf
+    d = pd.DataFrame(df)[[c for c in {value, group, *(_fixed_columns(fixed))} if c]].dropna()
+    out = {'n_recordings': int(len(d)), 'n_subjects': int(d[group].nunique())}
+    naive = stats.ttest_1samp(d[value], 0.0)
+    subj = d.groupby(group)[value].mean()
+    per_subj = stats.ttest_1samp(subj, 0.0)
+    out.update(naive_mean=float(d[value].mean()), naive_p=float(naive.pvalue),
+               subject_mean=float(subj.mean()), subject_p=float(per_subj.pvalue))
+    formula = f'{value} ~ 1' + (f' + {fixed}' if fixed else '')
+    try:
+        import warnings
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            fit = smf.mixedlm(formula, d, groups=d[group]).fit(reml=True)
+        b, se = float(fit.params['Intercept']), float(fit.bse['Intercept'])
+        var_s = float(fit.cov_re.iloc[0, 0]) if fit.cov_re.size else 0.0
+        out.update(mixed_mean=b, mixed_se=se, mixed_ci_lo=b - 1.96 * se, mixed_ci_hi=b + 1.96 * se,
+                   mixed_p=float(fit.pvalues['Intercept']),
+                   icc=var_s / (var_s + float(fit.scale)) if (var_s + fit.scale) > 0 else np.nan,
+                   converged=bool(fit.converged))
+    except Exception as e:  # noqa: BLE001
+        out.update(mixed_mean=np.nan, mixed_se=np.nan, mixed_ci_lo=np.nan, mixed_ci_hi=np.nan,
+                   mixed_p=np.nan, icc=np.nan, converged=False, error=str(e))
+    return out
+
+
+def _fixed_columns(fixed: Optional[str]):
+    """Column names used in a simple patsy term such as 'C(task, Sum)' or 'age'."""
+    if not fixed:
+        return []
+    import re
+    names = re.findall(r'C\(\s*([A-Za-z_]\w*)', fixed)
+    rest = re.sub(r'C\([^)]*\)', ' ', fixed)
+    names += [w for w in re.findall(r'[A-Za-z_]\w*', rest)]
+    return names
