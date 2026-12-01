@@ -5,9 +5,15 @@ standalone script and core module is split into a runnable, self-documenting not
 [`notebooks/`](notebooks/), and **at least one example of every plot type the pipeline produces** is
 embedded so you can see how the data is processed end-to-end without running anything.
 
-> **TL;DR** — open [`notebooks/00_overview_and_config.ipynb`](notebooks/00_overview_and_config.ipynb)
-> and read downward, or jump to the milestone you care about. The notebooks already contain their
-> output figures, so you can read them like an illustrated report.
+> **TL;DR** — for the results, open [`notebooks/results_summary.ipynb`](notebooks/results_summary.ipynb);
+> for the method, open [`notebooks/00_overview_and_config.ipynb`](notebooks/00_overview_and_config.ipynb)
+> and read downward. The notebooks already contain their output figures and an **Observations** block
+> under every plot, so you can read them like an illustrated report.
+
+> **Status (2026-11-28).** All notebooks were re-executed on the **version-2 corpus** (MFCCs re-aligned,
+> signal level `level_db`, %RC as defined by Zocco `rc_contrib`, spectral centroid in Hz) and include
+> the timing controls (shuffled FRC crossings, time-only reference, detrended CCA). Numbers quoted below
+> come from those runs.
 
 ---
 
@@ -25,6 +31,15 @@ thesis). It runs in milestones:
 
 Plus an audio-only acoustic/task layer, an operatic-singer feature extension, and diagnostics.
 
+**Two words used everywhere:**
+
+* **signal level** (`level_db`, from `rms_audio`): frame RMS in dB of a peak-normalised file. No
+  calibration tone was recorded, so it is relative to each file: it shows how the level evolves, not
+  how loud the voice is (it is never called "loudness").
+* **rib-cage volume share** `pct_rc` = Vrc/Vcw (absolute volumes) versus **%RC as defined by Zocco**
+  `rc_contrib` (share of the expired air coming from the rib cage). The share rises during any exhale
+  by geometry; the %RC does not.
+
 ---
 
 ## 2. Quick start
@@ -36,10 +51,11 @@ pip install -r requirements.txt
 pip install -e .                                     # installs the pneumophonic_analysis package
 ```
 Core dependencies: `numpy, scipy, pandas, librosa, soundfile, noisereduce, praat-parselmouth,
-matplotlib, seaborn, openpyxl, h5py, scikit-learn` (the last is needed only for the M3 notebooks 05/06).
+matplotlib, seaborn, openpyxl, h5py, scikit-learn` (the last is needed for the M3 notebooks 05, 06, 08).
 
 ### Running
-Open any notebook and **Run All**. They are ordered `00 → 09` and each is self-contained.
+Open any notebook and **Run All**. They are ordered `00 → 10` (plus `results_summary`) and each is
+self-contained.
 
 ```bash
 jupyter lab            # or: jupyter notebook
@@ -67,18 +83,18 @@ kernel.)
 
 | Data | Location | Committed? | Used by |
 |------|----------|-----------|---------|
-| Paired HDF5 corpus (M1 output, 546 recordings) | `data_target/healthy_subjects/paired/*.h5` | yes (local) | 01, 02, 03, 04, 05, 06, 09 |
-| Subject metadata | `data_root/healthy_subjects/subjects_metadata.csv` | yes (local) | 04, 05, 06, 09 |
+| Paired HDF5 corpus (M1 output, 550 recordings, 39 subjects, feature version 2) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, results_summary |
+| Subject metadata | `data_root/healthy_subjects/subjects_metadata.csv` | no (local) | 03–06, 08, 10, results_summary |
 | Raw audio `.wav` / OEP `.csv` / sync / Excel | `data_root/<batch>/<subject>/…` | **no** | the *real* M1 extraction; otherwise synthetic |
 
 Because raw `.wav`/`.csv` recordings are **not** committed:
 
-* Notebooks **01, 07, 08** that need raw audio use **synthetic but physiologically plausible signals**
-  (sustained vowel, vibrato vowel, vocal glide, alveolar trill, synthetic OEP). The *exact same calls*
-  work on real audio via `DataLoader(subject_folder).load_audio("a.wav")`.
-* Every downstream notebook (02–06, 09) runs on the **real** 546-recording HDF5 corpus. The paired
-  HDF5 files conveniently also store the STFT / mel / MFCC matrices, so spectrograms come from real
-  data too.
+* Notebooks **01, 07, 09** that need raw audio use **synthetic but physiologically plausible signals**
+  (sustained vowel, vibrato vowel, vocal glide, alveolar trill, singing voices, synthetic OEP). The
+  *exact same calls* work on real audio via `DataLoader(subject_folder).load_audio("a.wav")`.
+* Every other notebook (02–06, 08, 10, results_summary) runs on the **real** 550-recording HDF5 corpus.
+  The paired HDF5 files also store the STFT / mel / MFCC matrices, so spectrograms come from real data
+  too.
 
 ### Extracting new datasets via a file browser
 The raw datasets no longer have to live inside `data_root/`. The extraction entry points open a
@@ -98,6 +114,9 @@ A *subject folder* is one containing `renders/`, `csv/`, `sync_signal.wav`, and 
 The picker is implemented in `pneumophonic_analysis.io_utils.select_subject_folders_gui`
 (stdlib `tkinter`; falls back to typed paths if no GUI/display is available).
 
+For singers, pass the voice type so the pitch range fits the voice:
+`PairedFeatureExtractor.extract(..., voice_type='soprano')` (220–1500 Hz; mezzo-soprano 150–1100 Hz).
+
 ---
 
 ## 4. Notebook catalogue
@@ -106,20 +125,24 @@ The picker is implemented in `pneumophonic_analysis.io_utils.select_subject_fold
 |---|----------|----------------------------|------|---------|
 | 00 | [overview_and_config](notebooks/00_overview_and_config.ipynb) | orientation, `config.py`, layout, task map | real | 1 |
 | 01 | [M1_paired_feature_extraction](notebooks/01_M1_paired_feature_extraction.ipynb) | `paired_features.py`, `test_paired.py`, `batch_extract.py` | synthetic OEP + real HDF5 | 3 |
-| 02 | [paired_feature_visualization](notebooks/02_paired_feature_visualization.ipynb) | `plot_paired_features.py`, `batch_plot_paired.py`, `visualization.py` | real | 9 |
+| 02 | [paired_feature_visualization](notebooks/02_paired_feature_visualization.ipynb) | `plot_paired_features.py`, `batch_plot_paired.py`, `visualization.py` | real | 10 |
 | 03 | [M2_correlation_analysis](notebooks/03_M2_correlation_analysis.ipynb) | `m2_correlation.py` (7 levels) | real | 15 |
-| 04 | [M2_L3_stratified_effect_sizes](notebooks/04_M2_L3_stratified_effect_sizes.ipynb) | `analyze_l3_stratified.py`, `effect_size.py`, `make_m2_summary_plots.py` | real | 5 |
+| 04 | [M2_L3_stratified_effect_sizes](notebooks/04_M2_L3_stratified_effect_sizes.ipynb) | `analyze_l3_stratified.py`, `effect_size.py`, `make_m2_summary_plots.py`, `analyze_stratified_crossdomain.py` | real | 10 |
 | 05 | [M3_compartmental_regression](notebooks/05_M3_compartmental_regression.ipynb) | `analyze_compartmental_regression.py`, `diagnose_compartmental_signal.py` | real | 6 |
 | 06 | [M3_frc_classification](notebooks/06_M3_frc_classification.ipynb) | `analyze_frc_classification.py`, `analyze_frc_window_sweep.py` | real | 4 |
 | 07 | [acoustic_features_and_tasks](notebooks/07_acoustic_features_and_tasks.ipynb) | `acoustic_features.py`, `segmentation.py`, `task_analyzers.py`, `visualization.py`, `analyze_single_subject.py`, `analyze_trill_modulation.py` | synthetic | 11 |
-| 08 | [M3_multivariate_coupling](notebooks/08_M3_multivariate_coupling.ipynb) | `analyze_multivariate_coupling.py` (CCA, PLS) | real | 3 |
-| 09 | [singer_acoustic_features](notebooks/09_singer_acoustic_features.ipynb) | `singer_acoustc_features.py` (+ `operatic_acoustic_analysis.ipynb`) | synthetic | 9 |
-| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py` | real | 4 |
+| 08 | [M3_multivariate_coupling](notebooks/08_M3_multivariate_coupling.ipynb) | `analyze_multivariate_coupling.py` (CCA, PLS) + colleague `robust_pca_cca_pipeline.py`, `robust_predictive_dpls_pipeline.py` | real | 5 |
+| 09 | [singer_acoustic_features](notebooks/09_singer_acoustic_features.ipynb) | `singer_acoustc_features.py` | synthetic | 9 |
+| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py` | real | 5 |
+| — | [results_summary](notebooks/results_summary.ipynb) | the capstone: one section per result, with its control | real | 9 |
 
-There is also the pre-existing [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb)
-— the **real-data** operatic study; it requires singer recordings under
-`data_root/singer_subjects/` and the [`OPERATIC_COHORT_PROTOCOL.md`](OPERATIC_COHORT_PROTOCOL.md)
-task labels. Notebook 08 is its runnable, synthetic-data twin.
+There is also [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb),
+a **template** for the real-data operatic study (never run in this repository): it expects singer
+recordings under `data_root/singer_subjects/` and the task labels of the older
+[`OPERATIC_COHORT_PROTOCOL.md`](OPERATIC_COHORT_PROTOCOL.md) draft. The analysis of the two pre-cohort
+singers (GiCa, mezzo-soprano; BaFr, soprano) lives outside the repo in
+`M:\A_THESIS_POLIMI_M2\CANTO\02_operatic_acoustic_analysis.ipynb`, with the current protocol
+(`CANTO\OPERATIC_COHORT_PROTOCOL.md`, 2026-05-26). Notebook 09 is the runnable, synthetic-data twin.
 
 ---
 
@@ -127,68 +150,88 @@ task labels. Notebook 08 is its runnable, synthetic-data twin.
 
 ### 00 — Overview & configuration
 Package version, the centralized `config.py` parameters (sample rate, hop, mel/MFCC, OEP rate, F0
-range), the data layout, the OEP two-compartment column model, the vocal-task protocol, and the
-script→notebook map. Ends with a teaser of one aligned audio⊕OEP recording.
+range, per-voice F0 ranges), the data layout, the OEP two-compartment column model with both rib-cage
+measures, the vocal-task protocol, and the script→notebook map. Ends with one aligned audio⊕OEP
+recording (signal level against volume).
 
 ### 01 — M1: Paired feature extraction
 The fusion step. Demonstrates `compute_oep_features_native` (volumes → LP-filtered flows ×k=0.916 →
-compartmental ratios) and `interpolate_oep_to_audio_frames` (50 Hz → ~66.7 fps) on a synthetic OEP
-recording, the `batch_extract.py` task map, then loads a **real** extracted HDF5 to show the final
-aligned matrix and the `Vrc+Vab=Vcw` sanity check. Ends with a **guarded file-browser cell**
-(`RUN_EXTRACTION`) for extracting your own folders from within Jupyter. *To run on real data:*
-`python scripts/test_paired.py` or `python scripts/batch_extract.py` — both open a folder browser.
+compartmental ratios, volume share vs %RC) and `interpolate_oep_to_audio_frames` (50/100 Hz →
+~66.7 fps) on a synthetic OEP recording, the `batch_extract.py` task map, then loads a **real**
+extracted HDF5 to show the final aligned matrix and the `Vrc+Vab=Vcw` sanity check. Ends with a
+**guarded file-browser cell** (`RUN_EXTRACTION`) for extracting your own folders from within Jupyter.
+*To run on real data:* `python scripts/test_paired.py` or `python scripts/batch_extract.py` — both
+open a folder browser.
 
 ### 02 — Paired-feature visualization
-Everything the per-recording plotting scripts produce, on a real recording: energy-vs-volume, F0-vs-flow,
-compartmental strategy, voiced-frame correlation matrix, STFT spectrogram, mel-spectrogram, MFCC
-heatmap (all three read from the HDF5), plus the package `Visualizer` F0 trace and chest-wall volume
-with FRC zones.
+Everything the per-recording plotting scripts produce, on a real recording: signal level vs volume,
+F0 vs flow, the two rib-cage measures (volume share and %RC), a three-subject comparison, voiced-frame
+correlation matrix, STFT spectrogram, mel-spectrogram, MFCC heatmap (all three read from the HDF5),
+plus the package `Visualizer` F0 trace and chest-wall volume with FRC zones.
 
 ### 03 — M2: Correlation analysis (7 levels)
 Reproduces `m2_correlation.py` end-to-end on the full corpus, importing the script's own helpers:
 **(1)** global cross-subject correlation heatmap + scatter grid + within-segment histograms;
 **(2)** time-resolved sliding-window coupling + aggregate; **(3)** FRC-crossing shift histograms +
-paired scatter; **(4)** sex-stratified heatmaps + scatter; **(5)** flow→energy lag cross-correlation
-+ peak-lag histogram; **(6)** breath-group evolution + correlation heatmap; **(7)** MFCC↔respiratory
-heatmap + boxplots.
+paired scatter, with the half-split control; **(4)** sex-stratified heatmaps + scatter;
+**(5)** flow→level lag cross-correlation + peak-lag histogram; **(6)** breath-group evolution in the
+read text; **(7)** MFCC↔respiratory heatmap + boxplots. Main result: within sustained recordings the
+signal level follows the volume (median r ≈ 0.6); between recordings almost nothing.
 
 ### 04 — M2/L3: Stratified effect sizes
-Adds standardized effect sizes (Cohen's d, robust d, Wilcoxon r, bootstrap CIs, sign-consistency)
-and Young/Elder × Male/Female stratification to the FRC-crossing analysis: forest plot, 2×2
-stratified histograms, grouped Cohen's-d bar chart, and the F0-shift-vs-%RC-shift orthogonality
-scatter.
+Standardized effect sizes (Cohen's d, robust d, Wilcoxon r, bootstrap CIs, sign-consistency) and
+Young/Elder × Male/Female stratification of the above/below-FRC shift for F0, signal level, volume
+share and %RC, each compared with the **shuffled-crossing control** (every vowel split at another
+vowel's crossing position). Level −1.3 and share +1.3 in every group, but the shuffled splits give the
+same values (p ≥ 0.23): the shifts follow the progression of the breath, not FRC. Also the
+cross-domain correlations by task and the glide `a_7` analysis.
 
 ### 05 — M3: Compartmental regression
-Tries to predict continuous `%RC` from audio: per-subject vs pooled vs demographic-stratified Ridge
-regression, coefficient importance, binning ANOVA + feature profiles, then the diagnostic
-(variance decomposition, within-task vs segment-level framing). A characterised **negative result**.
+Tries to predict the continuous %RC (Zocco) from audio: per-subject vs pooled vs demographic-stratified
+Ridge regression, coefficient importance, binning ANOVA + feature profiles, the diagnostic (variance
+decomposition, within-task vs segment-level framing) and the same analysis on the volume share. A
+characterised **negative result** (per-subject R² −0.09, pooled 0.00).
 
 ### 06 — M3: FRC-state classification
-Reframes the target as binary FRC state (above/below) — which *is* decodable: per-subject AUC
-distribution, feature importance, AUC across framings, and the resolution↔accuracy sweep curve.
+Binary target: is a frame above or below the subject's resting FRC (sustained `a_2`, `a_3`, genuine
+crossings)? AUC 0.71 per frame and 0.98 per half vowel, mostly through the spectral level, but the
+**time-only reference** reaches 0.91 and **shuffled crossings** give almost the same audio AUC
+(0.69, p = 0.23). Only the whole-half point beats the shuffled splits (0.98 vs 0.93, p = 0.02).
+Per-subject AUC distribution, feature importance, AUC across framings, resolution↔accuracy sweep.
 
 ### 07 — Acoustic features & task analyzers
 Exercises the whole audio-only layer on synthetic signals: every `Visualizer` method (waveform,
 audio+sync, spectrogram, mel, F0 trace, OEP volume+FRC, FRC segment, glide novelty, stacked task
-result, metrics bar), `PraatAnalyzer` clinical metrics (jitter/shimmer/HNR/DSI/formants),
-`FRCSegmenter`/`GlideSegmenter`/`ModulationAnalyzer`, and the trill modulation spectrum.
+result, metrics bar), `PraatAnalyzer` metrics (jitter/shimmer/HNR/formants, and a "DSI" that is not
+the clinical index), `FRCSegmenter`/`GlideSegmenter`/`ModulationAnalyzer`, and the trill modulation
+spectrum.
 
 ### 08 — Multivariate audio↔OEP coupling (CCA + PLS)
 Beyond pairwise correlation: stratified CCA (symmetric audio↔OEP) and PLS (audio→%RC) on
 within-subject z-scored voiced frames from sustained phonation (glissando `a_7` excluded),
-cross-validated by subject. The coupling is real but low-dimensional (first canonical
-correlation ≈ 0.39), carried by spectral level (MFCC-0, energy) rather than pitch; audio→%RC
-is weakly predictive (CV R² ≈ 0.06 to 0.10).
+cross-validated by subject, in three variants (raw, demeaned and detrended within each recording).
+Canonical correlation 0.49 on held-out subjects (0.53 demeaned), carried by the signal level against
+the chest-wall volume, but 0.07 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
+The colleague's per-recording pipelines find no out-of-sample coupling either.
 
 ### 09 — Singer-specific acoustic features
 The operatic extension (`singer_acoustc_features.py`): vibrato (rate/extent/regularity), singer's-formant
-cluster ratio, LTAS slope, formant-band HNR, F1/F2 vowel space, MFCC fingerprint, mel+F0, and the
-*voce girata* vs *non-girata* contrast — on a synthetic cohort engineered to show the expected
-differences.
+cluster ratio, LTAS slope (harmonic or 1/3-octave sampling), formant-band HNR, F1/F2 vowel space, MFCC
+fingerprint, mel+F0, and the *voce girata* vs *non-girata* contrast, on a synthetic cohort with known
+settings. Also shows three measurement traps for real singers: pYIN octave errors, HNR lowered by
+vibrato depth, formant estimates blurred at high pitch.
 
 ### 10 — Diagnostics & inspection
 Cohort age distribution by sex, extraction-coverage heatmap (subject × task), per-task recording
-counts, HDF5 inspection, and the ΔVcw FRC-crossing diagnostic that validates the L3/M3 splitter.
+counts, HDF5 inspection, the FRC-crossing diagnostic (genuine crossing of the resting FRC vs the
+onset proxy; 81 % of sustained vowels cross), and the version-2 corpus check (MFCC-0 vs frame power,
+r 0.53 → 0.94).
+
+### results_summary — capstone
+One section per result with its control: the four above/below-FRC shifts and the shuffled control,
+one glide and one sustained vowel in three domains, the pairwise correlation maps, the FRC classifier
+with its timing references, and the multivariate link (colleague per-recording vs pooled raw /
+demeaned / detrended). Ends with the summary bullets and the conclusion.
 
 ---
 
@@ -199,13 +242,13 @@ counts, HDF5 inspection, and the ΔVcw FRC-crossing diagnostic that validates th
 | `scripts/test_paired.py`, `scripts/batch_extract.py` | 01 |
 | `scripts/plot_paired_features.py`, `scripts/batch_plot_paired.py` | 02 |
 | `scripts/m2_correlation.py` | 03 |
-| `scripts/analyze_l3_stratified.py`, `scripts/make_m2_summary_plots.py` | 04 |
+| `scripts/analyze_l3_stratified.py`, `scripts/make_m2_summary_plots.py`, `scripts/analyze_stratified_crossdomain.py` | 04 |
 | `scripts/analyze_compartmental_regression.py`, `scripts/diagnose_compartmental_signal.py` | 05 |
 | `scripts/analyze_frc_classification.py`, `scripts/analyze_frc_window_sweep.py` | 06 |
 | `scripts/analyze_single_subject.py`, `scripts/analyze_trill_modulation.py` | 07 |
 | `scripts/analyze_batch.py`, `pipeline.py` (`run_pipeline`) | 07 (metrics bar) + 00 |
-| `scripts/analyze_multivariate_coupling.py` | 08 |
-| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py` | 10 |
+| `scripts/analyze_multivariate_coupling.py`, `scripts/robust_pca_cca_pipeline.py`, `scripts/robust_predictive_dpls_pipeline.py` | 08 |
+| `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py` | 10 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 
 Core modules `config`, `io_utils`, `sync`, `audio_processing`, `acoustic_features`, `segmentation`,
@@ -223,19 +266,20 @@ One example of each is embedded in the notebook(s) listed.
 | Waveform | 07 |
 | Audio + sync pulse (falling edge marked) | 07 |
 | STFT spectrogram (log-frequency) | 02, 07 |
-| Mel-spectrogram | 02, 07, 08 |
-| Mel-spectrogram + F0 overlay | 08 |
-| MFCC heatmap (full matrix / mean-per-task) | 02, 08 |
+| Mel-spectrogram | 02, 07, 09 |
+| Mel-spectrogram + F0 overlay | 09 |
+| MFCC heatmap (full matrix / mean-per-task) | 02, 09 |
 | F0 trace with mean ± SD band | 02, 07 |
-| Stacked F0 contours per task | 08 |
-| Dual-axis line: energy vs volume | 00, 01, 02 |
+| Stacked F0 contours per task | 09 |
+| Dual-axis line: signal level vs volume | 00, 01, 02 |
 | Dual-axis line: F0 vs flow (voiced) | 02 |
-| Compartmental %RC/%AB line plot | 02 |
+| Rib-cage volume share and %RC line plot | 01, 02 |
 | OEP volumes (Vcw/Vrc/Vab) | 01 |
 | OEP flows (dV/dt) | 01 |
 | Native-vs-interpolated resampling overlay | 01 |
 | Chest-wall volume with FRC zones | 02, 07 |
-| Correlation heatmap | 02, 03 |
+| Three-domain view (volume, signal level, spectrum + F0) | results_summary |
+| Correlation heatmap | 02, 03, results_summary |
 | Scatter grid with r/p (task-coloured) | 03 |
 | Within-segment correlation histograms | 03 |
 | Time-resolved dual-axis + sliding-r panel | 03 |
@@ -247,12 +291,13 @@ One example of each is embedded in the notebook(s) listed.
 | Lag cross-correlation curve (mean ± SD) | 03 |
 | Peak-lag histogram | 03 |
 | Breath-group evolution scatter + binned means | 03 |
-| MFCC × OEP correlation heatmap | 03 |
+| MFCC × OEP correlation heatmap | 03, results_summary |
 | MFCC per-coefficient boxplots | 03 |
 | Forest plot (median + bootstrap CI) | 04 |
 | 2×2 stratified histograms | 04 |
-| Grouped Cohen's-d bar chart (reference lines) | 04 |
-| Orthogonality scatter (group medians) | 04 |
+| Grouped Cohen's-d bar chart (reference lines) | 04, results_summary |
+| Genuine vs shuffled-crossing interval plot | 04, results_summary |
+| Shift scatter (group medians) | 04 |
 | Per-subject R² histogram | 05 |
 | Coefficient-importance bar | 05 |
 | R² comparison bar (framings) | 05 |
@@ -261,27 +306,29 @@ One example of each is embedded in the notebook(s) listed.
 | Framing-comparison bar | 05 |
 | Per-subject AUC histogram | 06 |
 | Signed feature-importance bar | 06 |
-| AUC comparison bar | 06 |
-| Resolution-sweep curve (log-x, reference lines) | 06 |
+| AUC comparison bar with shuffled band | 06, results_summary |
+| Resolution-sweep curve (genuine vs shuffled) | 06 |
 | FRC segment (2-panel: zones + separated) | 07 |
 | Glide analysis (3-panel novelty) | 07 |
 | Trill RMS envelope | 07 |
 | Trill modulation spectrum (band-shaded) | 07 |
 | Stacked task-result (waveform + spectrogram + F0) | 07 |
 | Metrics-comparison horizontal bar | 07 |
-| Vibrato strip plot (rate/extent/regularity) | 08 |
-| Singer's-formant ratio bar | 08 |
-| LTAS slope strip plot | 08 |
-| Formant-band HNR boxplot | 08 |
-| F1/F2 vowel-space scatter (inverted axes) | 08 |
-| CCA canonical-correlation bars (audio↔OEP) | 08 |
+| CCA canonical-correlation bars (raw / demeaned / detrended) | 08, results_summary |
 | Audio-feature loading heatmap (canonical variate) | 08 |
 | PLS audio→%RC CV-R² bars | 08 |
+| Colleague PCA-CCA / D-PLS bars | 08, results_summary |
+| Vibrato strip plot (rate/extent/regularity) | 09 |
+| Singer's-formant ratio bar | 09 |
+| LTAS slope strip plot (harmonic vs 1/3-octave sampling) | 09 |
+| Formant-band HNR boxplot | 09 |
+| F1/F2 vowel-space scatter (inverted axes) | 09 |
 | Girata vs non-girata comparison bars | 09 |
 | Cohort age histogram by sex | 10 |
 | Extraction-coverage heatmap (subject × task) | 10 |
 | Per-task recording-count bar | 10 |
-| ΔVcw FRC-crossing diagnostic traces | 10 |
+| Volume relative to resting FRC, genuine vs proxy crossing | 10 |
+| MFCC-alignment histogram (corpus version 2 check) | 10 |
 
 ---
 
@@ -289,23 +336,28 @@ One example of each is embedded in the notebook(s) listed.
 
 The notebooks render figures inline (sometimes on a representative subset for speed). To regenerate
 the complete on-disk PDF/CSV/XLSX reports, run the original scripts (they prompt for the batch or take
-CLI args):
+CLI args). The outputs used by the notebooks live under `data_target/healthy_subjects/`:
 
 ```bash
 python scripts/batch_extract.py                       # M1 -> data_target/<batch>/paired/*.h5
+python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/paired   # v1 files only
 python scripts/batch_plot_paired.py                   # per-recording PDFs
-python scripts/m2_correlation.py                      # M2 (all 7 levels) -> m2_correlation/
+echo 0 | python scripts/m2_correlation.py             # M2 (all 7 levels) -> m2_correlation/
 python scripts/analyze_l3_stratified.py    --paired-dir data_target/healthy_subjects/paired \
-    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir results/M2_stratified
-python scripts/make_m2_summary_plots.py    --results-dir results/M2_stratified
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M2_stratified
+python scripts/make_m2_summary_plots.py    --results-dir data_target/healthy_subjects/M2_stratified
 python scripts/analyze_compartmental_regression.py --paired-dir data_target/healthy_subjects/paired \
-    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir results/M3_compartmental
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M3_compartmental
 python scripts/diagnose_compartmental_signal.py    --paired-dir data_target/healthy_subjects/paired \
-    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir results/M3_compartmental
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M3_compartmental
 python scripts/analyze_frc_classification.py --paired-dir data_target/healthy_subjects/paired \
-    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir results/M3_frc_classification
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M3_frc_classification
 python scripts/analyze_frc_window_sweep.py   --paired-dir data_target/healthy_subjects/paired \
-    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir results/M3_frc_classification
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M3_frc_classification
+python scripts/analyze_multivariate_coupling.py --paired-dir data_target/healthy_subjects/paired \
+    --metadata data_root/healthy_subjects/subjects_metadata.csv --output-dir data_target/healthy_subjects/M3_multivariate
+python scripts/robust_pca_cca_pipeline.py             # colleague, per recording -> figures/multivariate/pca_cca
+python scripts/robust_predictive_dpls_pipeline.py     # colleague, per subject   -> figures/multivariate/predictive_dpls
 ```
 
 `python MAIN_UX.py` is the **control center**: a single grouped menu that reaches every step above

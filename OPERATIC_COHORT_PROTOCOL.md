@@ -1,5 +1,12 @@
 # Operatic Singer Cohort — Measurement Protocol
 
+> **Superseded draft (note of 2026-11-28).** The current protocol is
+> `M:\A_THESIS_POLIMI_M2\CANTO\OPERATIC_COHORT_PROTOCOL.md` (2026-05-26: 8 tasks, vowel LYR/NONLYR to
+> maximal breath, 3-note and 5-note scales, scale in thirds ASC/DESC, Scarborough Fair LYR/NONLYR, aria).
+> This file is kept because `notebooks/operatic_acoustic_analysis.ipynb` still uses its task labels.
+> Note names in the recorded material follow FL Studio, one octave above scientific pitch
+> ("C6" = C5 ≈ 523 Hz). Pre-cohort singers: GiCa (mezzo-soprano) and BaFr (soprano), recorded 2026-05-14.
+
 **Study:** OEP / Audio correlations in professional lyrical / operatic singers  
 **Pre-cohort subjects:** 2 (protocol validation; full cohort to follow)  
 **Target cohort balance:** fair sex / age disparity; professional singers only

@@ -17,11 +17,18 @@ The pipeline operates in milestones:
 
 | Milestone | Status | Description |
 |-----------|--------|-------------|
-| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices) |
-| **M2** | Done | Exploratory correlation analysis (global, time-resolved, FRC-aligned) |
-| **M3** | Planned | Baseline regression models (audio to respiratory) |
+| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices), corpus version 2 |
+| **M2** | Done | Exploratory correlation analysis (global, time-resolved, FRC-aligned, stratified) |
+| **M3** | Done | Audio to respiratory models: %RC regression, above/below-FRC classification, CCA / PLS |
 | **M4** | Planned | Sequence models (LSTM / 1D-CNN) |
 | **M5** | Planned | Compartmental body mapping from audio |
+| **Singers** | In progress | Operatic pre-cohort (2 singers, audio analysed, OEP pending) |
+
+Main findings on the healthy cohort (39 subjects, 550 paired recordings; details in `notebooks/`, start with
+`results_summary.ipynb`): during a sustained exhale the signal level and the chest-wall volume decline
+together, but there is no acoustic or compartmental event at FRC itself and no frame-level mapping from the
+voice to the breathing (%RC regression R² ≈ 0; the above/below-FRC classifier mostly reads how far the
+breath has progressed).
 
 ## Installation
 
@@ -44,7 +51,7 @@ pip install -e .
 
 ## Dependencies
 
-Core: numpy, scipy, pandas, librosa, soundfile, noisereduce, praat-parselmouth, matplotlib, seaborn, openpyxl, tqdm, h5py
+Core: numpy, scipy, pandas, librosa, soundfile, noisereduce, praat-parselmouth, matplotlib, seaborn, openpyxl, tqdm, h5py, scikit-learn (M3 models), pypdf (reading the reference theses)
 
 ## Data Structure
 
@@ -93,19 +100,27 @@ pneumophonic_pipeline/
 │   ├── audio_processing.py             # Audio processing (noise, STFT, F0)
 │   ├── acoustic_features.py            # Praat-based feature extraction
 │   ├── segmentation.py                 # FRC / novelty segmentation
-│   ├── task_analyzers.py               # Task-specific analyzers
-│   ├── paired_features.py              # M1: Paired feature extraction
+│   ├── task_analyzers.py               # Task-specific analyzers (legacy audio-only layer)
+│   ├── paired_features.py              # M1: Paired feature extraction, HDF5 I/O
+│   ├── effect_size.py                  # Cohen's d, bootstrap intervals
+│   ├── singer_acoustc_features.py      # Singer's formant, LTAS slope, vibrato, band HNR
 │   ├── visualization.py                # Plotting utilities
-│   └── pipeline.py                     # Orchestration
+│   └── pipeline.py                     # Orchestration (legacy audio-only layer)
 │
 ├── scripts/                            # Standalone analysis scripts
 │   ├── test_paired.py                  # Interactive single extraction
-│   ├── batch_extract.py                # Batch paired extraction (all subjects)
-│   ├── explore_paired.py               # Interactive HDF5 exploration + plots
+│   ├── batch_extract.py                # Batch paired extraction (all subjects; holds TASK_MAP)
+│   ├── reextract_subject.py            # Re-extract one subject with corrected timing
+│   ├── repair_corpus_v2.py             # Upgrade existing .h5 files to feature version 2
+│   ├── plot_paired_features.py         # Interactive per-recording PDF plot
 │   ├── batch_plot_paired.py            # Batch PDF generation from HDF5
-│   ├── m2_correlation.py               # M2 correlation analysis
+│   ├── m2_correlation.py               # M2 correlation analysis (Levels 1-7)
+│   ├── analyze_l3_stratified.py        # Above/below-FRC effect sizes + shuffled-crossing control
+│   ├── analyze_frc_classification.py   # M3 above/below-FRC classifier
+│   ├── analyze_multivariate_coupling.py # M3 CCA / PLS
 │   └── tools.py                        # Diagnostic utilities
 │
+├── notebooks/                          # 00..10 + results_summary: plots and observations
 └── README.md
 ```
 
@@ -132,7 +147,7 @@ Two-compartment model (Zocco thesis): **Vrc = A + B**, **Vab = C**, verified by 
 | `e`, `i`, `o`, `u` | `{vowel}.wav` | `Vocali` | Sustained vowels (5s each) |
 | `a_2` | `phonema_a_2.wav` | `phonema_a_2` | Maximum phonation time /a/ |
 | `a_3` | `phonema_a_3.wav` | `phonema_a_3` | Soft phonation /a/ |
-| `a_7` | `phonema_a_7.wav` | `phonema_a_7` | Vocal glide |
+| `a_7` | `phonema_a_7.wav` | `phonema_a_7` | Vocal glide (pitch sweep; not a sustained task) |
 | `r` | `r.wav` | `r` | Sustained alveolar trill |
 | `f_1`..`f_5` | `phrase_{n}.wav` | `frasi` | Sentence reading |
 | `testo` | `testo.wav` | `testo` | Balanced text reading |
@@ -159,7 +174,7 @@ Processes all subjects and tasks automatically. Skips already-extracted files. P
 
 ```bash
 # Single file (interactive)
-python scripts/explore_paired.py
+python scripts/plot_paired_features.py
 
 # All HDF5 files at once
 python scripts/batch_plot_paired.py
@@ -181,17 +196,49 @@ python scripts/tools.py
 
 Utility commands: inspect OEP headers, check sync peaks, verify data integrity.
 
+### 6. Upgrade an existing corpus to feature version 2
+
+```bash
+python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/paired --dry-run   # report only
+python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/paired             # upgrade in place
+```
+
+Originals are copied to `paired_backup_v1/` next to the paired folder first (never overwritten); the
+script is idempotent (files already at version 2 are skipped).
+
+## Paired HDF5 Features (version 2)
+
+Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio grid, the full `stft`,
+`mel` and `mfcc` matrices, and attributes (`fs_oep`, `frc_volume`, `sync_time_offset_sec`,
+`feature_version`, ...). Load with `PairedFeatureExtractor.load_hdf5(path)` → `(df, attrs)`.
+
+| Column | Meaning |
+|--------|---------|
+| `f0`, `voiced` | pitch (pYIN) and voicing flag |
+| `level_db`, `rms_audio` | **signal level**: frame RMS of the peak-normalised file, in dB and linear. Relative and uncalibrated (no calibration tone was recorded): use it to follow how the level changes, not as a loudness |
+| `energy` | RMS of the processed signal (denoised, pre-emphasised, scaled to unit energy per file): comparable within a recording only |
+| `spectral_centroid` | in Hz |
+| `mfcc_0..12` | MFCCs on the same 720-sample hop as every other feature, z-scored per recording |
+| `vcw`, `vrc`, `vab`, `delta_vcw`, `delta_vcw_frc` | chest-wall volumes; change from the vowel onset; volume minus the resting FRC |
+| `flow_cw`, `flow_rc`, `flow_ab` | flows (dV/dt, 10 Hz low-pass, k = 0.916) |
+| `pct_rc` | rib-cage **volume share** Vrc/Vcw (absolute volumes; rises during any exhale) |
+| `rc_contrib`, `ab_contrib` | **%RC as defined by Zocco**: share of the airflow coming from the rib cage (smoothed flow_rc / flow_cw) |
+
+Version 2 (2026-11) fixed the MFCC hop (version 1 MFCC columns covered only the first 71 % of each
+recording), stored the centroid in Hz, and added `level_db` and `rc_contrib`.
+
 ## Key Parameters
 
 | Parameter | Value | Source |
 |-----------|-------|--------|
 | Audio sample rate | 48 kHz | Acquisition protocol |
-| OEP kinematic rate | 50 Hz | OEP system |
+| OEP kinematic rate | 50 or 100 Hz, detected per CSV | OEP system |
 | STFT hop length | 720 samples (~15 ms) | Config |
 | Audio feature rate | ~66 fps | 48000 / 720 |
 | OEP flow LP filter | 4th-order Butterworth, 10 Hz | Zocco thesis |
 | Flow calibration factor | k = 0.916 | Zocco thesis (Section 4.1.3) |
-| F0 range (cleanup) | 60-350 Hz | Physiological bounds |
+| F0 search / cleanup (speech) | pYIN 50-500 Hz / 60-350 Hz | Physiological bounds |
+| F0 range (singers) | `extract(..., voice_type='soprano')`: 220-1500 Hz; mezzo-soprano 150-1100 Hz | `config.pitch_range_for` |
 
 ## Synchronization Method
 
