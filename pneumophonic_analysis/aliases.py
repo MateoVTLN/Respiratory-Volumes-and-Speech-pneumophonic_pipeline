@@ -2,7 +2,7 @@
 Presentation-safe subject aliases (S01, S02, ...), frozen.
 
 Figures and notebook observations show subjects as S01..S40 instead of their
-codes. Until 2026-12-02 every notebook built the aliases from the alphabetical
+codes. Until 2026-12-01 every notebook built the aliases from the alphabetical
 order of the subjects present in the paired folder, so adding a subject would
 have renumbered everyone after it. The order is now fixed here: the 39 healthy
 subjects of corpus versions 1 to 3 keep S01..S39 (their alphabetical order, as
@@ -21,7 +21,7 @@ HEALTHY_V3_ORDER = [
 
 # Added later, in order: S40, S41, ...
 ADDED_SUBJECTS = [
-    'AnGa',   # 2026-12-02: a_2 and r recovered from the newer timing sheet (notebook n°10 §7b)
+    'AnGa',   # 2026-12-01: a_2 and r recovered from the newer timing sheet (notebook n°10 §7b)
 ]
 
 

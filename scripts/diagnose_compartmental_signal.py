@@ -58,7 +58,9 @@ from typing import List, Tuple
 import numpy as np
 import pandas as pd
 import matplotlib
-matplotlib.use('Agg')
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

@@ -10,14 +10,16 @@ embedded so you can see how the data is processed end-to-end without running any
 > and read downward. The notebooks already contain their output figures and an **Observations** block
 > under every plot, so you can read them like an illustrated report.
 
-> **Status (2026-12-02).** All notebooks were re-executed on the **version-3 corpus**: the OEP is now
-> aligned on the sync pulse inside each render (up to version 2 it was 1.0 s late), with the version-2
-> changes kept (MFCCs re-aligned, signal level `level_db`, %RC as defined by Zocco `rc_contrib`,
-> spectral centroid in Hz). 14 of the 550 files fail a file-by-file physical synchronisation audit and
-> are kept aside (notebook n°10 §7); four recordings recovered from newer timing sheets pass it (§7b),
-> two of them from a 40th subject (S40), so the analyses use **540 recordings from 40 subjects**. They include the timing
-> controls (shuffled FRC crossings, time-only reference, detrended CCA) and, in notebook n°11, the
-> in-task FRC reference and mixed models. Numbers quoted below come from those runs.
+> **Status (2026-12-02).** All notebooks were re-executed on the **version-4 corpus**: the analysis
+> windows now cover the whole phonation (the timing sheets count from the `sync_signal.wav` falling edge,
+> 1.5 s before render time, so every window of versions 1 to 3 closed about 1.45 s early; notebook n°10 §8),
+> with the version-3 alignment of the OEP on the sync pulse inside each render and the version-2 changes
+> kept (MFCCs re-aligned, signal level `level_db`, %RC as defined by Zocco `rc_contrib`, spectral centroid
+> in Hz). A file-by-file physical synchronisation audit sets 13 of the 555 extracted files aside (notebook
+> n°10 §7; four recordings come from newer timing sheets, two of them from a 40th subject, S40), so the
+> analyses use **542 recordings from 40 subjects**. They include the timing controls (shuffled FRC
+> crossings, time-only reference, detrended CCA) and, in notebook n°11, the in-task FRC reference and mixed
+> models. Numbers quoted below come from those runs (version-3 outputs kept as `<name>_v3_540`).
 
 ---
 
@@ -87,7 +89,7 @@ kernel.)
 
 | Data | Location | Committed? | Used by |
 |------|----------|-----------|---------|
-| Paired HDF5 corpus (M1 output, 540 recordings, 40 subjects, feature version 3; 15 more in `paired_excluded_sync/`) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, 11, results_summary |
+| Paired HDF5 corpus (M1 output, 542 recordings, 40 subjects, feature version 4; 13 more in `paired_excluded_sync/`) | `data_target/healthy_subjects/paired/*.h5` | no (local, RGPD) | 01–06, 08, 10, 11, results_summary |
 | Subject metadata | `data_root/healthy_subjects/subjects_metadata.csv` | no (local) | 03–06, 08, 10, results_summary |
 | Raw audio `.wav` / OEP `.csv` / sync / Excel | `data_root/<batch>/<subject>/…` | **no** | the *real* M1 extraction; otherwise synthetic |
 
@@ -96,7 +98,7 @@ Because raw `.wav`/`.csv` recordings are **not** committed:
 * Notebooks **01, 07, 09** that need raw audio use **synthetic but physiologically plausible signals**
   (sustained vowel, vibrato vowel, vocal glide, alveolar trill, singing voices, synthetic OEP). The
   *exact same calls* work on real audio via `DataLoader(subject_folder).load_audio("a.wav")`.
-* Every other notebook (02–06, 08, 10, 11, results_summary) runs on the **real** 540-recording HDF5 corpus.
+* Every other notebook (02–06, 08, 10, 11, results_summary) runs on the **real** 542-recording HDF5 corpus.
   The paired HDF5 files also store the STFT / mel / MFCC matrices, so spectrograms come from real data
   too.
 
@@ -137,8 +139,9 @@ For singers, pass the voice type so the pitch range fits the voice:
 | 07 | [acoustic_features_and_tasks](notebooks/07_acoustic_features_and_tasks.ipynb) | `acoustic_features.py`, `segmentation.py`, `task_analyzers.py`, `visualization.py`, `analyze_single_subject.py`, `analyze_trill_modulation.py` | synthetic | 11 |
 | 08 | [M3_multivariate_coupling](notebooks/08_M3_multivariate_coupling.ipynb) | `analyze_multivariate_coupling.py` (CCA, PLS) + colleague `robust_pca_cca_pipeline.py`, `robust_predictive_dpls_pipeline.py` | real | 5 |
 | 09 | [singer_acoustic_features](notebooks/09_singer_acoustic_features.ipynb) | `singer_acoustc_features.py` | synthetic | 9 |
-| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py`, `reextract_corpus.py`, `audit_sync_physical.py` | real | 7 |
-| 11 | [robustness_checks](notebooks/11_robustness_checks.ipynb) | `add_in_task_frc.py`, `analyze_l3_stratified.py` (in-task FRC, excess shift), `effect_size.mixed_intercept_test` | real (+ raw OEP on M:) | 5 |
+| 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py`, `reextract_corpus.py`, `audit_sync_physical.py`, `audit_cohort_timing.py` | real | 9 |
+| 11 | [robustness_checks](notebooks/11_robustness_checks.ipynb) | `add_in_task_frc.py`, `analyze_l3_stratified.py` (in-task FRC, excess shift), `effect_size.mixed_intercept_test` | real (+ raw OEP on M:) | 6 |
+| 12 | [speech_breathing](notebooks/12_speech_breathing.ipynb) | `speech_breathing.py` (breath groups, sentences, vital capacity), `effect_size.mixed_effects_table` | real | 7 |
 | — | [results_summary](notebooks/results_summary.ipynb) | the capstone: one section per result, with its control | real | 9 |
 
 There is also [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb),
@@ -181,29 +184,31 @@ Reproduces `m2_correlation.py` end-to-end on the full corpus, importing the scri
 paired scatter, with the half-split control; **(4)** sex-stratified heatmaps + scatter;
 **(5)** flow→level lag cross-correlation + peak-lag histogram; **(6)** breath-group evolution in the
 read text; **(7)** MFCC↔respiratory heatmap + boxplots. Main result: within sustained recordings the
-signal level follows the volume (median r ≈ 0.6); between recordings almost nothing.
+signal level follows the volume (median r ≈ 0.6); between recordings almost nothing. Since corpus
+version 4 the whole sentences show pitch and level falling with the volume (r ≈ 0.3 to 0.4).
 
 ### 04 — M2/L3: Stratified effect sizes
 Standardized effect sizes (Cohen's d, robust d, Wilcoxon r, bootstrap CIs, sign-consistency) and
 Young/Elder × Male/Female stratification of the above/below-FRC shift for F0, signal level, volume
 share and %RC, each compared with the **shuffled-crossing control** (every vowel split at another
-vowel's crossing position). Level −1.2 and share +1.2 in every group, but the shuffled splits give the
-same values (p ≥ 0.12): the shifts follow the progression of the breath, not FRC. Also the
+vowel's crossing position). Level −1.2, share +1.3 and a slower flow (+0.6) in every group, and the
+shuffled splits give the same values (p ≥ 0.30): the shifts follow the progression of the breath, not
+FRC. F0 and the %RC (Zocco) dip sit at the edge of their shuffled bands (p = 0.03 and 0.02), not
+significant after a Holm correction (0.12 and 0.10). Also the
 cross-domain correlations by task and the glide `a_7` analysis.
 
 ### 05 — M3: Compartmental regression
 Tries to predict the continuous %RC (Zocco) from audio: per-subject vs pooled vs demographic-stratified
 Ridge regression, coefficient importance, binning ANOVA + feature profiles, the diagnostic (variance
 decomposition, within-task vs segment-level framing) and the same analysis on the volume share. A
-characterised **negative result** (per-subject R² −0.11, pooled 0.01).
+characterised **negative result** (per-subject R² −0.07, pooled 0.01).
 
 ### 06 — M3: FRC-state classification
 Binary target: is a frame above or below the subject's resting FRC (sustained `a_2`, `a_3`, genuine
 crossings)? AUC 0.72 per frame and 0.97 per half vowel, mostly through the spectral level, but the
-**time-only reference** reaches 0.92 and **shuffled crossings** give almost the same audio AUC
-(0.70, p = 0.19). Only the whole-half point beats the shuffled splits (0.97 vs 0.92, p = 0.01), with
-the baseline FRC; notebook n°11 shows that this advantage is no longer significant with the
-same-acquisition FRC.
+**time-only reference** reaches 0.925 and **shuffled crossings** give almost the same audio AUC
+(0.71, p = 0.29). The whole-half point, which beat the shuffled splits in corpus version 3 (p = 0.01),
+no longer does on the whole vowels (0.97 vs 0.95, p = 0.085).
 Per-subject AUC distribution, feature importance, AUC across framings, resolution↔accuracy sweep.
 
 ### 07 — Acoustic features & task analyzers
@@ -217,12 +222,12 @@ spectrum.
 Beyond pairwise correlation: stratified CCA (symmetric audio↔OEP) and PLS (audio→%RC) on
 within-subject z-scored voiced frames from sustained phonation (glissando `a_7` excluded),
 cross-validated by subject, in three variants (raw, demeaned and detrended within each recording).
-Canonical correlation 0.47 on held-out subjects (0.54 demeaned), carried by the signal level against
-the chest-wall volume, but 0.10 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
+Canonical correlation 0.48 on held-out subjects (0.57 demeaned), carried by the signal level against
+the chest-wall volume, but 0.15 once each recording's straight-line trend is removed; PLS → %RC R² ≈ 0.
 The colleague's per-recording pipelines (feature blocks revised in December 2026: volume, signal level
 and MFCC-0 added, constant phase angle removed) find no out-of-sample coupling in sustained phonation; in
-reading, a coupling learned early in the text holds at its end (0.30) and frame-to-frame changes beat the
-surrogates in 15 of 35 subjects.
+reading, a coupling learned early in the text holds at its end (0.32) and frame-to-frame changes beat the
+surrogates in 14 of 35 subjects.
 
 ### 09 — Singer-specific acoustic features
 The operatic extension (`singer_acoustc_features.py`): vibrato (rate/extent/regularity), singer's-formant
@@ -234,22 +239,39 @@ vibrato depth, formant estimates blurred at high pitch.
 ### 10 — Diagnostics & inspection
 Cohort age distribution by sex, extraction-coverage heatmap (subject × task), per-task recording
 counts, HDF5 inspection, the FRC-crossing diagnostic (genuine crossing of the resting FRC vs the
-onset proxy; 86 % of sustained vowels cross), the version-2 corpus check (MFCC-0 vs frame power,
+onset proxy; 89 % of sustained vowels cross), the version-2 corpus check (MFCC-0 vs frame power,
 r 0.53 → 0.94), the version-3 synchronisation check (OEP delay of version 2, voiced frames on
-inspiratory flow in reading: 21 % → 9 %) and the file-by-file synchronisation audit (voiced frames on
-inspiration against an OEP shift of −5 to +5 s): 14 of 550 files fail and are set aside; of 5 recordings
-recovered from newer timing sheets, 4 pass (two from the 40th subject, S40; aliases are frozen in
-`pneumophonic_analysis/aliases.py`).
+inspiratory flow in reading: 21 % → 9 %), the file-by-file synchronisation audit (voiced frames on
+inspiration against an OEP shift of −5 to +5 s): 13 of the 555 version-4 files fail and are set aside
+(14 of 550 in version 3; S08 `a_7` and S37 `i` pass with the whole vowel); of 5 recordings recovered from
+newer timing sheets, 4 pass (two from the 40th subject, S40; aliases are frozen in
+`pneumophonic_analysis/aliases.py`). §8, the version-4 check: phonation starts 1.51 s after the sheet
+`start` and ends 1.44 s after its `stop` in 39 of 40 subjects, so the sheets count from the
+`sync_signal.wav` falling edge; versions 1 to 3 lost the last 1.45 s of every window, and 63 of their
+windows began on the breath before phonation.
 
 ### 11 — Robustness checks
 Two choices behind every FRC result. **Which FRC?** The FRC taken from the quiet breaths just before the
 vowel in the same OEP acquisition matches the lab's hand-placed end-expiration marks (median −0.01 L),
 while the separate baseline recording is more than 0.5 L off for 6 vowels (S17 and S34 by about 1 L).
-With that reference 64 instead of 57 vowels cross FRC; the shuffled-crossing control is unchanged, and the
-whole-half classifier's FRC-specific excess is no longer significant (p = 0.16 instead of 0.01). **Two vowels per
-subject:** mixed models with one random intercept per subject confirm the level decline (−1.6 dB), the
-slight %RC dip (−0.05) and the within-recording level–volume coupling (r = 0.63), and find no
-FRC-specific excess.
+With that reference 66 instead of 61 vowels cross FRC; the shuffled-crossing control is unchanged (the
+%RC dip stays slightly beyond its band, p = 0.015, not significant after correction), and the whole-half
+classifier shows no FRC-specific excess with either reference (p = 0.085 and 0.16). **Two vowels per
+subject:** mixed models with one random intercept per subject confirm the level decline (−1.8 dB), the
+slight %RC dip (−0.05), the slower flow and the within-recording level–volume coupling (r = 0.63); of the
+FRC-specific excesses only a tiny one in the volume share passes a Bonferroni threshold.
+
+### 12 — Speech breathing (leads A and B)
+Corpus version 4 (first run on the version-4 folder before it went live, same results). §1: the
+analysed sentences now last 2.1 to 2.4 s (versions 1 to 3 kept only their first 0.6 to 0.9 s; the check is
+in notebook n°10 §8). §2: Zocco's vital capacity per subject (one inconsistent
+workbook). §3: 626 breath groups of the reading (36 readers). **Lead A:** the lung volume reached before a
+group grows with the group's length (+0.061 L per second of speech, 31 of 36 readers; previous length has no
+effect), longer groups also go deeper; onset level and F0 follow the volume reached (+1.4 dB and +1.4 st per
+litre); the F0 and level reset at each inspiration grows with the air taken in (+2.0 st and +3.3 dB per
+litre), also with the previous group's end value controlled. **Lead B:** the stated voiced/voiceless
+contrast between sentences fails; exploratory decomposition: audible unvoiced frames raise the flow,
+silent closures lower it. Ten primary tests, Holm-corrected: seven survive.
 
 ### results_summary — capstone
 One section per result with its control: the four above/below-FRC shifts and the shuffled control,
@@ -274,6 +296,7 @@ demeaned / detrended). Ends with the summary bullets and the conclusion.
 | `scripts/analyze_multivariate_coupling.py`, `scripts/robust_pca_cca_pipeline.py`, `scripts/robust_predictive_dpls_pipeline.py` | 08 |
 | `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py`, `scripts/reextract_corpus.py`, `scripts/audit_sync_physical.py`, `scripts/recover_timing_edges.py` | 10 |
 | `scripts/add_in_task_frc.py` | 11 |
+| `scripts/analyze_speech_breathing.py`, `scripts/audit_cohort_timing.py` | 12 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 
 Core modules `config`, `io_utils`, `sync`, `audio_processing`, `acoustic_features`, `segmentation`,
@@ -370,7 +393,10 @@ CLI args). The outputs used by the notebooks live under `data_target/healthy_sub
 ```bash
 python scripts/batch_extract.py                       # M1 -> data_target/<batch>/paired/*.h5
 python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/paired   # v1 files only
-python scripts/reextract_corpus.py --raw-root "<voice acquisitions folder>" \n    --ref-dir data_target/healthy_subjects/paired_backup_v2 --out-dir data_target/healthy_subjects/paired_v3   # version 3
+python scripts/reextract_corpus.py --raw-root "<voice acquisitions folder>" \
+    --ref-dir data_target/healthy_subjects/paired_backup_v2 --out-dir data_target/healthy_subjects/paired_v3   # version 3
+python scripts/reextract_corpus.py --raw-root "<voice acquisitions folder>" --excel-offset 1.5 \
+    --ref-dir data_target/healthy_subjects/paired_backup_v3 --out-dir data_target/healthy_subjects/paired_v4 --resp-zip "<DATASET_RESPIRATORY_ZOCCO.zip>"   # version 4
 python scripts/batch_plot_paired.py                   # per-recording PDFs
 echo 0 | python scripts/m2_correlation.py             # M2 (all 7 levels) -> m2_correlation/
 python scripts/analyze_l3_stratified.py    --paired-dir data_target/healthy_subjects/paired \

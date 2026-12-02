@@ -41,7 +41,8 @@ def load_timing(xlsx, sheet='Timing'):
 
 
 def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
-              stop_margin=0.15, windows=None, verbose=True, falling_edges=None):
+              stop_margin=0.15, windows=None, verbose=True, falling_edges=None,
+              excel_offset_sec=0.0):
     """
     Re-extract one subject folder. Returns one summary dict per task.
 
@@ -51,6 +52,10 @@ def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
     falling_edges: optional {task: OEP falling edge (s)} replacing the value of
     the subject's timing sheet (used for edges found only in the newer timing
     sheets of the respiratory archive, see recover_timing_edges.py).
+    excel_offset_sec: added to the Excel `start`/`stop` when timing='excel'.
+    The sheets give times after the falling edge of `sync_signal.wav` (1.5 s)
+    rather than render times, so 1.5 places the window on the render
+    (notebook n°12 section 1); 0.0 reproduces corpus versions 1 to 3.
     """
     subj = Path(subj)
     out_dir = Path(out_dir)
@@ -105,6 +110,7 @@ def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
             auto_trim = False
         elif timing == 'excel':
             start, stop = ex[task]
+            start, stop = float(start) + excel_offset_sec, float(stop) + excel_offset_sec
         else:
             y, sr = librosa.load(str(wav), sr=config.audio.sample_rate, mono=True)
             d = analyse_render(y, sr)
@@ -120,6 +126,11 @@ def reextract(subj, out_dir, timing='suggested', tasks=None, start_margin=0.10,
                 oep_csv_path=oep_csv, audio_start_sec=float(start),
                 audio_end_sec=float(stop), oep_falling_edge_sec=falling,
                 auto_trim_phonation=auto_trim)
+            paired.metadata['timing_source'] = ('windows' if task in windows else
+                                                'excel' if timing == 'excel' else 'render')
+            paired.metadata['excel_offset_sec'] = (float(excel_offset_sec)
+                                                   if paired.metadata['timing_source'] == 'excel'
+                                                   else float('nan'))
             PairedFeatureExtractor.save_hdf5(paired, out_dir / f"{sid}_{task}.h5")
             df = paired.dataframe
             md = paired.metadata

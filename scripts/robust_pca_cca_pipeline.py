@@ -10,7 +10,7 @@ Main features:
 - Fixed 55-year age split with YM / EM / YF / EF groups.
 - Descriptive feature-weight export, not causal interpretation.
 
-Feature blocks (revised 2026-12-02, after the colleague left the project):
+Feature blocks (revised 2026-12-01, after the colleague left the project):
 - acoustic: f0, level_db (signal level, relative RMS, uncalibrated), spectral
   centroid, mfcc_0..mfcc_12. `energy` was replaced by level_db (energy is the
   RMS of a unit-energy-normalised signal, so it scales with 1/duration between
@@ -31,7 +31,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import matplotlib
-matplotlib.use("Agg")
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd

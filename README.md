@@ -17,23 +17,33 @@ The pipeline operates in milestones:
 
 | Milestone | Status | Description |
 |-----------|--------|-------------|
-| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices), corpus version 3 |
+| **M1** | Done | Paired feature extraction (time-aligned audio + OEP matrices), corpus version 4 |
 | **M2** | Done | Exploratory correlation analysis (global, time-resolved, FRC-aligned, stratified) |
 | **M3** | Done | Audio to respiratory models: %RC regression, above/below-FRC classification, CCA / PLS |
 | **M4** | Planned | Sequence models (LSTM / 1D-CNN) |
 | **M5** | Planned | Compartmental body mapping from audio |
 | **Singers** | In progress | Operatic pre-cohort (2 singers, audio analysed, OEP pending) |
 
-Main findings on the healthy cohort (40 subjects, 540 paired recordings; details in `notebooks/`, start with
+Main findings on the healthy cohort (40 subjects, 542 paired recordings; details in `notebooks/`, start with
 `results_summary.ipynb`): during a sustained exhale the signal level and the chest-wall volume decline
 together (within-recording r ≈ 0.63, confirmed by a mixed model with one random intercept per subject), but
-there is no acoustic or compartmental event at FRC itself, whichever FRC reference is used, and no
+there is no clear acoustic or compartmental event at FRC itself, whichever FRC reference is used, and no
 frame-level mapping from the voice to the breathing in sustained phonation (%RC regression R² ≈ 0; the
-above/below-FRC classifier mostly reads how far the breath has progressed). In reading, a weak frame-level
-coupling beats phase-randomised surrogates in 15 of 35 subjects. These results come from corpus version 3,
-in which the OEP is aligned on the sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late);
-14 of the 550 version-3 files that fail a physical synchronisation audit are kept aside, and four more
-recordings, two of them from a 40th subject, were recovered from newer copies of the timing sheets.
+above/below-FRC classifier mostly reads how far the breath has progressed). The one candidate left is a
+slightly larger %RC (Zocco) dip at the true crossing than at shuffled ones (p ≈ 0.02 with both FRC
+references), which does not survive a correction for the number of tests. In reading, a weak frame-level
+coupling beats phase-randomised surrogates in 14 of 35 subjects, and the breath groups show a clear
+planning: the lung volume reached before a group grows with its length, and the F0 and level reset at the
+start of each group grow with the air just taken in (notebook n°12).
+
+These results come from **corpus version 4** (live since 2 December 2026). Version 3 aligned the OEP on the
+sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late). Version 4 places the analysis
+windows correctly: the `start`/`stop` columns of the timing sheets are seconds after the falling edge of
+`sync_signal.wav` (render time minus 1.5 s), so every window of versions 1 to 3 closed about 1.45 s before
+the end of phonation (the sentences kept only their first 0.6 to 0.9 s, the vowels and the reading lost
+their last 1.5 s) and 63 windows, among them 20 soft vowels `a_3` and 20 questions `f_5`, began on the
+breath before phonation. A physical synchronisation audit sets aside 13 of the 555 extracted files; four
+recordings, two of them from a 40th subject, come from newer copies of the timing sheets.
 
 ## Installation
 
@@ -107,7 +117,9 @@ pneumophonic_pipeline/
 │   ├── segmentation.py                 # FRC / novelty segmentation
 │   ├── task_analyzers.py               # Task-specific analyzers (legacy audio-only layer)
 │   ├── paired_features.py              # M1: Paired feature extraction, HDF5 I/O
-│   ├── effect_size.py                  # Cohen's d, bootstrap intervals
+│   ├── effect_size.py                  # Cohen's d, bootstrap intervals, mixed models (random intercept per subject)
+│   ├── speech_breathing.py             # Breath groups of the reading, air use of the sentences, Zocco's vital capacity
+│   ├── aliases.py                      # Frozen presentation aliases S01..S40
 │   ├── singer_acoustc_features.py      # Singer's formant, LTAS slope, vibrato, band HNR
 │   ├── visualization.py                # Plotting utilities
 │   └── pipeline.py                     # Orchestration (legacy audio-only layer)
@@ -117,7 +129,8 @@ pneumophonic_pipeline/
 │   ├── batch_extract.py                # Batch paired extraction (all subjects; holds TASK_MAP)
 │   ├── reextract_subject.py            # Re-extract one subject with corrected timing
 │   ├── repair_corpus_v2.py             # Upgrade existing .h5 files to feature version 2
-│   ├── reextract_corpus.py             # Re-extract the whole corpus from the raw data (version 3)
+│   ├── reextract_corpus.py             # Re-extract the whole corpus from the raw data (version 3; version 4 with --excel-offset 1.5)
+│   ├── audit_cohort_timing.py          # Phonation bounds in every render against the timing sheet
 │   ├── audit_sync_physical.py          # Physical audio-OEP sync audit of every file; sets failures aside
 │   ├── add_in_task_frc.py              # Add the in-task FRC (quiet breaths of the same acquisition) to .h5 files
 │   ├── recover_timing_edges.py         # Recordings recovered from the newer timing sheets (respiratory archive)
@@ -129,9 +142,10 @@ pneumophonic_pipeline/
 │   ├── analyze_multivariate_coupling.py # M3 CCA / PLS
 │   ├── robust_pca_cca_pipeline.py      # per-recording PCA-CCA, time-series CV, surrogates (colleague, revised 2026-12)
 │   ├── robust_predictive_dpls_pipeline.py # per-recording predictive D-PLS (colleague, revised 2026-12)
+│   ├── analyze_speech_breathing.py     # Breath-group and sentence tables (notebook n°12)
 │   └── tools.py                        # Diagnostic utilities
 │
-├── notebooks/                          # 00..11 + results_summary: plots and observations
+├── notebooks/                          # 00..12 + results_summary: plots and observations
 └── README.md
 ```
 
@@ -217,7 +231,7 @@ python scripts/repair_corpus_v2.py --paired-dir data_target/healthy_subjects/pai
 Originals are copied to `paired_backup_v1/` next to the paired folder first (never overwritten); the
 script is idempotent (files already at version 2 are skipped).
 
-### 7. Re-extract the whole corpus (feature version 3)
+### 7. Re-extract the whole corpus (feature versions 3 and 4)
 
 Version 3 reads the audio falling edge from the sync pulse inside each render. The stored files cannot
 be repaired in place (the OEP outside each window is not kept), so the corpus is re-extracted from the
@@ -230,6 +244,19 @@ python scripts/reextract_corpus.py --raw-root "<folder holding the YYYYMMDD_<ID>
 It writes `reextraction_comparison.csv` (same audio window? OEP shift relative to the reference) and
 resumes where it stopped if run again.
 
+Version 4 places the windows on the render (the sheets count from the `sync_signal.wav` falling edge,
+1.5 s before render time; `scripts/audit_cohort_timing.py --all` shows it, notebook n°10 §8) and takes the
+falling edges missing from the speech sheets from the respiratory archive:
+
+```bash
+python scripts/reextract_corpus.py --raw-root "<voice acquisitions folder>" --ref-dir data_target/healthy_subjects/paired_backup_v3 \
+    --out-dir data_target/healthy_subjects/paired_v4 --excel-offset 1.5 --resp-zip "<DATASET_RESPIRATORY_ZOCCO.zip>"
+```
+
+Version 4 became the live `paired/` on 2 December 2026 (version 3 kept in `paired_backup_v3/`, its
+set-aside files in `paired_excluded_sync_v3/`). `scripts/batch_extract.py` applies the same 1.5 s offset
+(`EXCEL_OFFSET_SEC`), and every file records `timing_source` and `excel_offset_sec`.
+
 ### 8. Audit the synchronisation and add the in-task FRC
 
 ```bash
@@ -241,18 +268,18 @@ The audit shifts the full OEP acquisition against the voiced frames of each file
 files where many voiced frames fall on an inspiratory flow at zero shift and a shift removes them (rules in
 the script, curves in notebook n°10 §7). Flagged files are moved out of the paired folder, so every
 analysis ignores them; moving them back restores them. The second script adds `frc_volume_in_task` (files
-extracted since 2026-12-02 already have it); notebook n°11 compares it with the baseline FRC.
+extracted since 2026-12-01 already have it); notebook n°11 compares it with the baseline FRC.
 
 `scripts/recover_timing_edges.py` compares each subject's timing sheet with the newer copy kept in the
 respiratory archive and re-extracts, with the newer falling edge, the recordings listed with `--only`
 (audit them before moving them into `paired/`; notebook n°10 §7b).
 
-## Paired HDF5 Features (version 3)
+## Paired HDF5 Features (version 4)
 
 Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio grid, the full `stft`,
 `mel` and `mfcc` matrices, and attributes (`fs_oep`, `frc_volume`, `frc_volume_in_task`,
 `frc_in_task_n_breaths`, `sync_time_offset_sec`, `audio_sync_source`, `audio_falling_edge_sec`,
-`audio_start_sec`, `audio_end_sec`, `f0_method`, `feature_version`, ...). Load with `PairedFeatureExtractor.load_hdf5(path)` → `(df, attrs)`.
+`audio_start_sec`, `audio_end_sec`, `f0_method`, `feature_version`, `timing_source`, `excel_offset_sec`, ...). Load with `PairedFeatureExtractor.load_hdf5(path)` → `(df, attrs)`.
 
 | Column | Meaning |
 |--------|---------|
@@ -269,7 +296,7 @@ Each `<SubjectID>_<task>.h5` holds `aligned/<column>` arrays on the 15 ms audio 
 Version 2 (2026-11) fixed the MFCC hop (version 1 MFCC columns covered only the first 71 % of each
 recording), stored the centroid in Hz, and added `level_db` and `rc_contrib`. Version 3 (2026-12) reads the
 audio falling edge inside each render (the OEP was 1.0 s late before), uses Praat F0 for singing voice
-types, and stores the audio window bounds. Since 2026-12-02 the extractor also stores the in-task FRC:
+types, and stores the audio window bounds. Since 2026-12-01 the extractor also stores the in-task FRC:
 `frc_volume` is the FRC of the separate quiet-breathing baseline recording, `frc_volume_in_task` the median
 end-expiratory volume of the quiet breaths recorded before the task in the same OEP acquisition (valid when
 the acquisition holds one task: `a_2`, `a_3`, `a_7`, `r`, `testo`, or one singer take).
@@ -299,8 +326,8 @@ sync item.
 
 A physical check needs no reference: nobody phonates while breathing in, so at the true alignment voiced
 frames almost never fall on an inspiratory flow. `scripts/audit_sync_physical.py` applies it to every file;
-on corpus version 3 it set aside 14 of 550 files (notebook n°10 §7), and 1 of the 5 recordings recovered from
-the newer timing sheets (§7b).
+on corpus version 3 it set aside 14 of 550 files and 1 of the 5 recordings recovered from the newer timing
+sheets (notebook n°10 §7b); on version 4 it sets aside 13 of the 555 extracted files (§7).
 
 ## References
 

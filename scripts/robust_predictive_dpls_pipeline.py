@@ -11,7 +11,7 @@ Main features:
 - Fixed 55-year age split with YM / EM / YF / EF groups.
 - PDF generation for descriptive and statistical tables.
 
-Revised 2026-12-02 (the colleague has left the project): acoustic predictors use
+Revised 2026-12-01 (the colleague has left the project): acoustic predictors use
 level_db (signal level, relative RMS, uncalibrated) instead of energy (scaled by
 1/duration between recordings) and include mfcc_0; the compartment target is
 rc_contrib (Zocco %RC, the share of the airflow coming from the rib cage)
@@ -27,7 +27,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 import matplotlib
-matplotlib.use("Agg")
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd

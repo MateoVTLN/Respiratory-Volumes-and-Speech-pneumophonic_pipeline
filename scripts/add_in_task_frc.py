@@ -4,7 +4,7 @@ Add the in-task FRC reference to an existing paired corpus.
 ===========================================================
 
 The extractor stores `frc_volume`, the FRC of the separate quiet-breathing
-baseline recording. Since 2026-12-02 it also stores `frc_volume_in_task`: the
+baseline recording. Since 2026-12-01 it also stores `frc_volume_in_task`: the
 median end-expiratory volume of the quiet breaths recorded before the task in
 the SAME OEP acquisition (`paired_features.estimate_in_task_frc`), and
 `frc_in_task_n_breaths`. This script adds those two attributes to files

@@ -18,7 +18,7 @@ the phrases are too short and start right after an inhalation):
       and that shift lowers the share by >= 0.05          minimum: every good reading sits
                                                           within +-0.3 s, gain <= 0.03 (v3)
 
-The rules were fixed on corpus version 3 (2026-12-02), where they flag 14 of
+The rules were fixed on corpus version 3 (2026-12-01), where they flag 14 of
 550 files; notebook n°10 §7 shows the curves. Flagged files can be moved out of
 the paired folder (--move-flagged-to): every analysis then ignores them, and
 moving them back restores them.

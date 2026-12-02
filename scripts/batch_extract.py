@@ -45,6 +45,13 @@ TASK_MAP = {
     'testo': ('testo.wav',          'testo'),
 }
 
+# ---- Time origin of the timing sheets ----
+# The `start` / `stop` columns of <ID>_audio.xlsx are seconds after the falling
+# edge of sync_signal.wav (1.5 s), Zocco's convention, not times in the render:
+# read as render times, every window closed ~1.45 s before the end of phonation
+# (corpus versions 1-3). A sheet filled with render times needs 0.0 here.
+EXCEL_OFFSET_SEC = 1.5
+
 # ---- Output batch label ----
 def prompt_batch_label(default="healthy_subjects"):
     """Ask for the output batch label that organises data_target/<label>/paired/."""
@@ -179,8 +186,8 @@ def run_batch(subjects, batch_name, skip_existing=True):
 
             # Validate timing values (some subjects have '??' or NaN)
             try:
-                start = float(row['start'])
-                stop = float(row['stop'])
+                start = float(row['start']) + EXCEL_OFFSET_SEC
+                stop = float(row['stop']) + EXCEL_OFFSET_SEC
                 falling_edge = float(row['falling edge'])
             except (ValueError, TypeError):
                 logger.warning(f"  [{task_label}] Invalid timing data "
@@ -241,6 +248,8 @@ def run_batch(subjects, batch_name, skip_existing=True):
                     audio_end_sec=stop,
                     oep_falling_edge_sec=falling_edge,
                 )
+                paired.metadata['timing_source'] = 'excel'
+                paired.metadata['excel_offset_sec'] = EXCEL_OFFSET_SEC
 
                 PairedFeatureExtractor.save_hdf5(paired, h5_path)
 

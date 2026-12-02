@@ -69,7 +69,9 @@ from typing import Dict, List, Optional, Tuple
 import numpy as np
 import pandas as pd
 import matplotlib
-matplotlib.use('Agg')
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from scipy import stats
 

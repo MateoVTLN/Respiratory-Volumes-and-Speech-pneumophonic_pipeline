@@ -41,7 +41,9 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import matplotlib
-matplotlib.use('Agg')
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import seaborn as sns
 from scipy import stats

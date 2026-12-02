@@ -19,6 +19,14 @@ Windows reproduce how the reference corpus was built:
     reextract_subject.py), and FrRo a_2 / a_3 cut to the reference length (a
     trailing laugh and a trailing cough were removed by hand).
 
+Version 4 (2026-12-02): the timing sheets give `start`/`stop` as times after
+the falling edge of `sync_signal.wav` (1.5 s), not render times, so every
+window of versions 1-3 closed about 1.45 s before the end of phonation
+(phrases kept only their first 0.5-1 s). Pass --excel-offset 1.5 to place the
+windows on the render. With --resp-zip, a task that has no falling edge in the
+speech sheet takes the one of the newer respiratory sheet (the four recordings
+recovered in notebook n°10 §7b).
+
 Re-running the same command resumes: files already re-extracted (listed as ok
 in reextraction_comparison.csv) are kept, and the run stops cleanly if the raw
 drive disappears.
@@ -28,6 +36,13 @@ Usage:
         --raw-root "M:/A_THESIS_POLIMI_M2/uncompressed _DATASET_SPEECH_ZoccoBianca/Speech analysis/DATA/voice acquisitions" \
         --ref-dir data_target/healthy_subjects/paired \
         --out-dir data_target/healthy_subjects/paired_v3
+    # version 4:
+    python scripts/reextract_corpus.py --raw-root "..." \
+        --ref-dir data_target/healthy_subjects/paired_backup_v3 \
+        --out-dir data_target/healthy_subjects/paired_v4 --excel-offset 1.5 \
+        --resp-zip "M:/A_THESIS_POLIMI_M2/DATASET_RESPIRATORY_ZOCCO.zip"
+    # (version 4 became the live `paired/` on 2026-12-02; version 3 kept as
+    #  paired_backup_v3/, the set-aside files of version 3 as paired_excluded_sync_v3/)
 """
 import argparse
 import sys
@@ -43,6 +58,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from reextract_subject import reextract  # noqa: E402
+from recover_timing_edges import compare_sheets  # noqa: E402
 
 SUGGESTED_TIMING_SUBJECTS = {'FrRo'}
 TRIM_END_TO_REFERENCE = {('FrRo', 'a_2'), ('FrRo', 'a_3')}   # trailing laugh / cough cut by hand
@@ -85,7 +101,17 @@ def main():
     ap.add_argument('--ref-dir', type=Path, required=True)
     ap.add_argument('--out-dir', type=Path, required=True)
     ap.add_argument('--subjects', nargs='*', default=None)
+    ap.add_argument('--excel-offset', type=float, default=0.0,
+                    help='seconds added to the Excel start/stop (1.5 for version 4)')
+    ap.add_argument('--resp-zip', type=Path, default=None,
+                    help='respiratory archive: falling edges missing from the speech sheet')
     args = ap.parse_args()
+
+    resp_edges = defaultdict(dict)
+    if args.resp_zip:
+        cmp = compare_sheets(args.resp_zip, args.raw_root)
+        for _, r in cmp[cmp['kind'] == 'only in respiratory sheet'].iterrows():
+            resp_edges[r['subject']][r['task']] = float(r['edge_resp'])
 
     ref = defaultdict(list)
     for f in sorted(args.ref_dir.glob('*.h5')):
@@ -119,7 +145,9 @@ def main():
             rows.append(dict(subject=sid, status=f'{len(folders)} raw folders'))
             continue
         timing = 'suggested' if sid in SUGGESTED_TIMING_SUBJECTS else 'excel'
-        res = reextract(folders[0], args.out_dir, timing=timing, tasks=todo, verbose=False)
+        offset = args.excel_offset if timing == 'excel' else 0.0
+        res = reextract(folders[0], args.out_dir, timing=timing, tasks=todo, verbose=False,
+                        excel_offset_sec=offset, falling_edges=resp_edges.get(sid))
         if not args.raw_root.exists():
             sys.exit(f"raw root lost during {sid}; run again to resume (its files will be redone).")
         for task in [t for (s, t) in TRIM_END_TO_REFERENCE if s == sid and t in todo]:
@@ -132,6 +160,7 @@ def main():
                 # n_frames = 1 + len // hop (centred frames) -> aim mid-way into the last hop
                 dur = (float(h.attrs['n_frames']) - 0.5) * h.attrs['hop_length'] / h.attrs['sr_audio']
             fix = reextract(folders[0], args.out_dir, timing=timing, tasks=[task],
+                            falling_edges=resp_edges.get(sid),
                             windows={task: (start, start + dur)}, verbose=False)
             res = [r for r in res if r['task'] != task] + fix
         for r in res:

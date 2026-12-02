@@ -50,7 +50,9 @@ from sklearn.cross_decomposition import CCA, PLSRegression
 from sklearn.model_selection import GroupKFold
 from sklearn.metrics import r2_score
 import matplotlib
-matplotlib.use('Agg')
+import sys
+if 'ipykernel' not in sys.modules:   # a notebook importing this script keeps inline figures
+    matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))

@@ -69,12 +69,12 @@ def audit_subject(subj_dir, cfg, sync):
         if not wav.exists():
             alt = renders / audio_file.replace('_2.wav', '.wav')
             wav = alt if alt.exists() else wav
-        sync_in = None; trunc = np.nan; sync_end = phon_end = None
+        sync_in = None; trunc = np.nan; sync_end = phon_end = phon_start = None
         if wav.exists():
             try:
                 y, srr = librosa.load(str(wav), sr=cfg.audio.sample_rate, mono=True)
                 d = analyse_render(y, srr)
-                sync_end, phon_end = d['sync_end'], d['phon_end']
+                sync_end, phon_end, phon_start = d['sync_end'], d['phon_end'], d['phon_start']
                 if not np.isnan(ex_start) and sync_end is not None:
                     sync_in = bool(ex_start < sync_end)
                 if not np.isnan(ex_stop) and phon_end is not None:
@@ -106,6 +106,7 @@ def audit_subject(subj_dir, cfg, sync):
             subject=sid, task=task,
             ex_start=round(ex_start, 2), ex_stop=round(ex_stop, 2),
             sync_end=round(sync_end, 2) if sync_end is not None else np.nan,
+            phon_start=round(phon_start, 2) if phon_start is not None else np.nan,
             phon_end=round(phon_end, 2) if phon_end is not None else np.nan,
             sync_in_window=sync_in, trunc_s=round(trunc, 2) if trunc == trunc else np.nan,
             falling_edge=round(fe, 2) if fe == fe else np.nan,

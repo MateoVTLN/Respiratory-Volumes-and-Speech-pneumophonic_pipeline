@@ -264,6 +264,67 @@ def mixed_intercept_test(df, value: str, group: str = 'subject_id',
     return out
 
 
+def center_within(df, cols, group: str = 'subject_id'):
+    """
+    Split each column into a between-subject part (`<col>_b`, the subject's
+    mean) and a within-subject part (`<col>_w`, the deviation from it). A
+    slope on `<col>_w` in a mixed model is a purely within-subject effect: it
+    compares a speaker's own breath groups or sentences with each other.
+    """
+    import pandas as pd
+    out = pd.DataFrame(df).copy()
+    for c in cols:
+        m = out.groupby(group)[c].transform('mean')
+        out[c + '_b'] = m
+        out[c + '_w'] = out[c] - m
+    return out
+
+
+def mixed_effects_table(df, formula: str, group: str = 'subject_id',
+                        re_formula: Optional[str] = None):
+    """
+    Fixed effects of a linear mixed model with a random intercept per subject
+    (and optional random slopes, `re_formula`, e.g. "~speech_dur_w").
+
+    Returns a DataFrame with one row per fixed term: estimate, se, 95 % CI, p,
+    plus n_obs, n_subjects and whether the fit converged. Rows with a missing
+    value in any variable of the formula are dropped first.
+    """
+    import re
+    import warnings
+    import pandas as pd
+    import statsmodels.formula.api as smf
+    names = set(re.findall(r'[A-Za-z_]\w*', formula.replace('C(', ' ')))
+    if re_formula:
+        names |= set(re.findall(r'[A-Za-z_]\w*', re_formula))
+    cols = [c for c in names if c in pd.DataFrame(df).columns] + [group]
+    d = pd.DataFrame(df)[list(dict.fromkeys(cols))].dropna()
+    with warnings.catch_warnings():
+        warnings.simplefilter('ignore')
+        fit = smf.mixedlm(formula, d, groups=d[group], re_formula=re_formula).fit(reml=True)
+    ci = fit.conf_int()
+    fe = [k for k in fit.fe_params.index]
+    return pd.DataFrame(dict(
+        term=fe, estimate=[float(fit.fe_params[k]) for k in fe],
+        se=[float(fit.bse[k]) for k in fe],
+        ci_lo=[float(ci.loc[k, 0]) for k in fe], ci_hi=[float(ci.loc[k, 1]) for k in fe],
+        p=[float(fit.pvalues[k]) for k in fe],
+        n_obs=len(d), n_subjects=int(d[group].nunique()), converged=bool(fit.converged)))
+
+
+def holm(pvalues):
+    """Holm-adjusted p-values (same order as the input)."""
+    p = np.asarray(pvalues, dtype=float)
+    order = np.argsort(p)
+    adj = np.empty_like(p)
+    running = 0.0
+    m = len(p)
+    for rank, i in enumerate(order):
+        running = max(running, min(1.0, (m - rank) * p[i]))
+        adj[i] = running
+    return adj
+
+
 def _fixed_columns(fixed: Optional[str]):
     """Column names used in a simple patsy term such as 'C(task, Sum)' or 'age'."""
     if not fixed:

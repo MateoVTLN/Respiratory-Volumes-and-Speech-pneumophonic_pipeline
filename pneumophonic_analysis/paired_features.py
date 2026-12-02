@@ -288,11 +288,17 @@ def interpolate_oep_to_audio_frames(
 # Derived per-frame columns (shared by the extractor and the corpus repair)
 # ---------------------------------------------------------------------------
 
-FEATURE_VERSION = 3          # 2 = MFCC on the 720-hop grid, centroid in Hz,
+                             # 2 = MFCC on the 720-hop grid, centroid in Hz,
                              #     energy = frame RMS, level_db + rc_contrib added
                              # 3 = audio falling edge read from the pulse inside
                              #     the render (OEP was 1.0 s late up to v2);
                              #     Praat F0 for singing voice types
+                             # 4 = analysis windows from the timing sheets moved
+                             #     by +1.5 s (sheet start/stop are times after the
+                             #     sync_signal.wav falling edge, not render times);
+                             #     callers record it in attrs `timing_source` and
+                             #     `excel_offset_sec`. Same features as version 3.
+FEATURE_VERSION = 4
 RC_CONTRIB_WINDOW_S = 0.25   # flows are smoothed over this window before the ratio
 RC_CONTRIB_MIN_FLOW = 0.05   # L/s: below this |flow_cw| the ratio is undefined -> NaN
 
