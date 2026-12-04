@@ -143,6 +143,7 @@ For singers, pass the voice type so the pitch range fits the voice:
 | 11 | [robustness_checks](notebooks/11_robustness_checks.ipynb) | `add_in_task_frc.py`, `analyze_l3_stratified.py` (in-task FRC, excess shift), `effect_size.mixed_intercept_test` | real (+ raw OEP on M:) | 6 |
 | 12 | [speech_breathing](notebooks/12_speech_breathing.ipynb) | `speech_breathing.py` (breath groups, sentences, vital capacity), `effect_size.mixed_effects_table` | real | 7 |
 | 13 | [glide_compartments](notebooks/13_glide_compartments.ipynb) | `glide.py` (Zocco's split, Praat F0 60-1000 Hz, part summaries), `analyze_glide.py` | real (+ renders and respiratory archive on M:) | 5 |
+| 14 | [soft_vowel](notebooks/14_soft_vowel.ipynb) | `analyze_soft_vowel.py` (segments at the same lung volume or expired volume, Praat HNR, gain check), `glide.part_summary` | real (+ renders on M:) | 4 |
 | — | [results_summary](notebooks/results_summary.ipynb) | the capstone: one section per result, with its control | real | 9 |
 
 There is also [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb),
@@ -285,6 +286,14 @@ the same lung volumes): no rise there (−0.10), so the glide's +0.21 excess hol
 second half of the glide. §5: pitch and level rise together; the effect follows neither across subjects,
 and halves once the level change enters the model, so pitch and signal level are not separated.
 
+### 14 — Soft against comfortable /a/ (lead D)
+The pianissimo /a/ (`a_3`) against the long comfortable /a/ (`a_2`) over the same stretch of lung volume,
+and against the 5-s /a/ of the vowel series. §1: gain check (the sync pulse is digital and at full scale in
+every render; the background level before phonation is the same in `a_2` and `a_3`). §2: the soft vowel starts
+lower in the lungs. §3: 3.3 dB lower, HNR 1.7 dB lower, same F0, 20 % more flow (p_holm 0.005), %RC −0.03
+(n.s.): a breathier, less efficient voice. §5: within subjects %RC rises by 0.007 per dB of level, which would
+explain about a third of the glide's rib-cage rise (notebook n°13).
+
 ### results_summary — capstone
 One section per result with its control: the four above/below-FRC shifts and the shuffled control,
 one glide and one sustained vowel in three domains, the pairwise correlation maps, the FRC classifier
@@ -310,6 +319,7 @@ demeaned / detrended). Ends with the summary bullets and the conclusion.
 | `scripts/add_in_task_frc.py` | 11 |
 | `scripts/analyze_speech_breathing.py`, `scripts/audit_cohort_timing.py` | 12 |
 | `scripts/analyze_glide.py` | 13 |
+| `scripts/analyze_soft_vowel.py` | 14 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 
 Core modules `config`, `io_utils`, `sync`, `audio_processing`, `acoustic_features`, `segmentation`,

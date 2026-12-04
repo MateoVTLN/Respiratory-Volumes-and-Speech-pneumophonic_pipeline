@@ -36,7 +36,16 @@ breath group, compared at its onset (notebook n°12).
 1.3 **Two recorded tasks are left for future work.** The five phrases ("reserved for future work",
 §3.7.6) were designed for phonetic contrasts (all voiced, rich in voiceless plosives, rich in nasals,
 question with hard attacks), and A-SOFT (the pianissimo /a/) served only to compute the DSI (§3.7.7).
-Verified. *Our work:* phrases in notebook n°12; A-SOFT against A-LONG later.
+Verified. *Our work:* phrases in notebook n°12; A-SOFT against A-LONG in notebook n°14 (the soft vowel is
+breathier and spends 20 % more air per second at the same lung volumes; the rib cage's share barely moves).
+
+1.4 **The recorded protocol is a subset of the written one.** `COMPLETE_PROTOCOL.docx` lists ten /a/ tasks
+(comfortable, longest, pianissimo, fortissimo, lowest, highest, ascending and descending glide, ascending
+and descending scale) and six pneumo-phono-articulatory tasks (a long /s/ and fast syllable repetitions). For the 40 subjects only the longest, pianissimo and
+ascending-glide /a/ were kept (`a_2`, `a_3`, `a_7`, plus `a` from the vowel series); only one session
+outside the cohort (May 2025) has the full set. The fortissimo and the lowest and highest /a/ "neither soft
+nor loud" would have separated pitch from level, the question the glide leaves open (notebook n°13).
+Verified (renders and OEP files on M:).
 
 ## 2. Synchronisation and timing
 

@@ -49,6 +49,12 @@ the fixes. File names and column names are written in code style so that they ca
    the breath. But in the high part of the glide the signal level is also higher, and the size of the
    change follows neither the rise in pitch nor the rise in signal level, so it cannot be said that pitch
    itself calls on the rib cage. The flow of air does not change. Notebook n°13 shows all of it.
+6. **A softer voice spends more air, not less (4 December).** When the same person holds an /a/ in
+   pianissimo instead of comfortably, at the same pitch and over the same part of the lungs, the signal
+   level drops by about 3 dB, the voice gets noisier, and about 20 % more air goes out every second: the
+   voice becomes breathier and less efficient. The share of the air pushed by the rib cage barely changes.
+   At that rate, the higher signal level of the glide's high part would explain only about a third of the
+   rib cage's extra share there. Notebook n°14 shows it.
 
 ## Start here: what changed on 1 December 2026
 

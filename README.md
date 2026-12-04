@@ -38,7 +38,10 @@ start of each group grow with the air just taken in (notebook n°12). In the gli
 takes a larger share of the expired air in the high part than in the low part (64 % against 49 %), while
 the long flat vowel `a_2` of the same subjects, at the same expired volumes, does not (difference +0.21,
 p = 0.0006): Zocco's observation survives a time control, but the high part also has the higher signal level,
-so pitch and level cannot be told apart (notebook n°13).
+so pitch and level cannot be told apart (notebook n°13). A pianissimo /a/ at the same pitch and lung
+volumes as a comfortable one is 3.3 dB lower, breathier (HNR −1.7 dB) and spends 20 % more air per second,
+while the rib cage's share barely moves (−0.03, n.s.); at that rate the level explains about a third of the
+glide's rib-cage rise (notebook n°14).
 
 These results come from **corpus version 4** (live since 2 December 2026). Version 3 aligned the OEP on the
 sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late). Version 4 places the analysis
@@ -149,9 +152,10 @@ pneumophonic_pipeline/
 │   ├── robust_predictive_dpls_pipeline.py # per-recording predictive D-PLS (colleague, revised 2026-12)
 │   ├── analyze_speech_breathing.py     # Breath-group and sentence tables (notebook n°12)
 │   ├── analyze_glide.py                # Glide parts and the flat-vowel control (notebook n°13)
+│   ├── analyze_soft_vowel.py           # Pianissimo against comfortable /a/, HNR, gain check (notebook n°14)
 │   └── tools.py                        # Diagnostic utilities
 │
-├── notebooks/                          # 00..13 + results_summary: plots and observations
+├── notebooks/                          # 00..14 + results_summary: plots and observations
 └── README.md
 ```
 
