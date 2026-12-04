@@ -34,7 +34,11 @@ slightly larger %RC (Zocco) dip at the true crossing than at shuffled ones (p �
 references), which does not survive a correction for the number of tests. In reading, a weak frame-level
 coupling beats phase-randomised surrogates in 14 of 35 subjects, and the breath groups show a clear
 planning: the lung volume reached before a group grows with its length, and the F0 and level reset at the
-start of each group grow with the air just taken in (notebook n°12).
+start of each group grow with the air just taken in (notebook n°12). In the glide `a_7`, the rib cage
+takes a larger share of the expired air in the high part than in the low part (64 % against 49 %), while
+the long flat vowel `a_2` of the same subjects, at the same expired volumes, does not (difference +0.21,
+p = 0.0006): Zocco's observation survives a time control, but the high part also has the higher signal level,
+so pitch and level cannot be told apart (notebook n°13).
 
 These results come from **corpus version 4** (live since 2 December 2026). Version 3 aligned the OEP on the
 sync pulse inside each render (versions 1 and 2 had the OEP 1.0 s late). Version 4 places the analysis
@@ -119,6 +123,7 @@ pneumophonic_pipeline/
 │   ├── paired_features.py              # M1: Paired feature extraction, HDF5 I/O
 │   ├── effect_size.py                  # Cohen's d, bootstrap intervals, mixed models (random intercept per subject)
 │   ├── speech_breathing.py             # Breath groups of the reading, air use of the sentences, Zocco's vital capacity
+│   ├── glide.py                        # Glide a_7: Zocco's split, wide-range Praat F0, part summaries, expired volume
 │   ├── aliases.py                      # Frozen presentation aliases S01..S40
 │   ├── singer_acoustc_features.py      # Singer's formant, LTAS slope, vibrato, band HNR
 │   ├── visualization.py                # Plotting utilities
@@ -143,9 +148,10 @@ pneumophonic_pipeline/
 │   ├── robust_pca_cca_pipeline.py      # per-recording PCA-CCA, time-series CV, surrogates (colleague, revised 2026-12)
 │   ├── robust_predictive_dpls_pipeline.py # per-recording predictive D-PLS (colleague, revised 2026-12)
 │   ├── analyze_speech_breathing.py     # Breath-group and sentence tables (notebook n°12)
+│   ├── analyze_glide.py                # Glide parts and the flat-vowel control (notebook n°13)
 │   └── tools.py                        # Diagnostic utilities
 │
-├── notebooks/                          # 00..12 + results_summary: plots and observations
+├── notebooks/                          # 00..13 + results_summary: plots and observations
 └── README.md
 ```
 

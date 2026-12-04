@@ -46,7 +46,8 @@ healthy renders the sync pulse sits at 1.5 to 2.5 s (falling edge 2.5 s) while i
 sits at 0.5 to 1.5 s, so audio boundaries placed this way are 1.0 s early with respect to the OEP. Our
 corpus versions 1 and 2 had the same offset (fixed in version 3, `REVIEW_2026-11.md`). Code verified; the
 effect on her above/below FRC acoustic numbers is to verify on one subject (her crossing times come from
-the missing MATLAB code).
+the missing MATLAB code). Her glide analysis is not affected: in `AG_CROSS.xlsx` her OEP times of the glide
+split equal ours within 3 ms for 34 subjects (notebook n°13 §2).
 
 2.2 **OEP sample rate typed by hand in each notebook** (60 Hz in one, 50 Hz in another), while the
 exported files are at 50 or 100 Hz depending on the acquisition. A wrong value stretches the OEP time
@@ -89,17 +90,33 @@ nothing in the design separates them from the plain time course of a maximal pho
 
 4.1 **"Higher F0 reached through more rib-cage recruitment rather than more flow"** (abstract, §5.6) is
 her most interesting acoustic to respiratory claim, but the second part of the glide (P2) is always later
-in the breath, higher, and louder (the glide is also a crescendo), and in the notebook example P2 lasts
+in the breath, higher, and of higher signal level (the glide is also a crescendo), and in the notebook example P2 lasts
 2.0 s against 8.1 s for P1. The %RC rise in P2 is therefore confounded with time, lung volume and
-loudness. Needs the same split applied to a flat-pitch vowel (A-LONG) as a time control, with signal
-level as a covariate. Verified (design); the test itself is planned (lead C).
+signal level. Needs the same split applied to a flat-pitch vowel (A-LONG) as a time control, with signal
+level as a covariate. **Tested (notebook n°13, 2 to 4 December 2026).** With her own split times, read from
+`AG_CROSS.xlsx`, our paired files reproduce her %RC of P1 and P2 (r = 0.98, median difference under 1
+percentage point) and her result (49 % to 64 %, p = 0.001, 35 glides). The same subjects' A-LONG, cut where
+the same volumes of air have been expired, shows no rise (−0.10); the difference, +0.21, holds in 23 of 30
+subjects (p = 0.0006, Holm 0.002), also at matched lung volume and with a split at half of the glide's air.
+So the observation survives the time control. Its reading does not: P2 has a 5.5 dB higher signal level as well as an
+8.5-semitone higher pitch, the effect halves and loses significance once the level change enters the model, and its
+size follows neither the pitch rise nor the level rise across subjects. "More rib cage in the high part of the glide, where the signal
+level is also higher" is supported; "higher F0 through more rib cage" is not shown. Her glide times are seconds
+after the falling edge of `sync_signal.wav`, like the timing sheets (render time minus 1.5 s).
 
 4.2 **The split point** is the main peak of a novelty function on the log spectral centroid, confirmed
 with a slider. A centroid jump marks a change of spectrum (often a register change), not a pitch midpoint,
-so P1 and P2 are not "lower" and "upper" halves of the range in any controlled sense. Verified in code.
+so P1 and P2 are not "lower" and "upper" halves of the range in any controlled sense. Verified in code;
+the centroid is computed on audio loaded at 22.05 kHz and down-sampled to about 1.3 values per second, so the
+split has a resolution of about 0.7 s. In practice the result does not depend on it: a split where half of
+the glide's air has been spent gives the same rib-cage change (notebook n°13 §3). Many glides also reach their
+top early and hold it, so P2 is often a held high note rather than a rising one.
 
 4.3 **Flow is semi-quantitative** (validated on 4 subjects, see 7.1), so "rather than more flow" rests on
-the weakest of her measures.
+the weakest of her measures. Within a subject the scaling cancels, and the mean flow indeed does not change
+between P1 and P2 (−0.04 L/s, p = 0.15), nor differently from the A-LONG control (p = 0.23): that part of the
+claim holds. A side issue: her glide F0 values come from the 50 to 500 Hz pitch setting (5.2), while 8 of
+35 glides spend part of their time above 500 Hz, up to about 900 Hz.
 
 ## 5. Acoustic measures
 

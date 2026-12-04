@@ -142,6 +142,7 @@ For singers, pass the voice type so the pitch range fits the voice:
 | 10 | [diagnostics_and_inspection](notebooks/10_diagnostics_and_inspection.ipynb) | `tools.py`, `count_check.py`, `tool_h5_id_match.py`, `repair_corpus_v2.py`, `reextract_corpus.py`, `audit_sync_physical.py`, `audit_cohort_timing.py` | real | 9 |
 | 11 | [robustness_checks](notebooks/11_robustness_checks.ipynb) | `add_in_task_frc.py`, `analyze_l3_stratified.py` (in-task FRC, excess shift), `effect_size.mixed_intercept_test` | real (+ raw OEP on M:) | 6 |
 | 12 | [speech_breathing](notebooks/12_speech_breathing.ipynb) | `speech_breathing.py` (breath groups, sentences, vital capacity), `effect_size.mixed_effects_table` | real | 7 |
+| 13 | [glide_compartments](notebooks/13_glide_compartments.ipynb) | `glide.py` (Zocco's split, Praat F0 60-1000 Hz, part summaries), `analyze_glide.py` | real (+ renders and respiratory archive on M:) | 5 |
 | — | [results_summary](notebooks/results_summary.ipynb) | the capstone: one section per result, with its control | real | 9 |
 
 There is also [`notebooks/operatic_acoustic_analysis.ipynb`](notebooks/operatic_acoustic_analysis.ipynb),
@@ -273,6 +274,17 @@ litre), also with the previous group's end value controlled. **Lead B:** the sta
 contrast between sentences fails; exploratory decomposition: audible unvoiced frames raise the flow,
 silent closures lower it. Ten primary tests, Holm-corrected: seven survive.
 
+### 13 — Glide and the rib cage (lead C)
+Tests Zocco's "higher F0 through more rib-cage recruitment rather than more flow" in the glide `a_7`.
+§1: F0 re-measured with Praat over 60-1000 Hz (the paired files stop at 350 Hz; 18 of 35 glides pass it);
+many glides reach their top early and hold it. §2: her split times, read from `AG_CROSS.xlsx`, map onto our
+files to the millisecond (her times are render time minus 1.5 s); our %RC reproduces hers (r = 0.98) and her
+result (49 % to 64 %, p = 0.001). §3: control = the same subject's `a_2` cut at the same expired volumes (or
+the same lung volumes): no rise there (−0.10), so the glide's +0.21 excess holds in 23 of 30 subjects
+(p = 0.0006, Holm 0.002), with any split; the flow does not change. §4: the rib-cage share climbs along the
+second half of the glide. §5: pitch and level rise together; the effect follows neither across subjects,
+and halves once the level change enters the model, so pitch and signal level are not separated.
+
 ### results_summary — capstone
 One section per result with its control: the four above/below-FRC shifts and the shuffled control,
 one glide and one sustained vowel in three domains, the pairwise correlation maps, the FRC classifier
@@ -297,6 +309,7 @@ demeaned / detrended). Ends with the summary bullets and the conclusion.
 | `scripts/tools.py`, `count_check.py`, `tool_h5_id_match.py`, `scripts/repair_corpus_v2.py`, `scripts/reextract_corpus.py`, `scripts/audit_sync_physical.py`, `scripts/recover_timing_edges.py` | 10 |
 | `scripts/add_in_task_frc.py` | 11 |
 | `scripts/analyze_speech_breathing.py`, `scripts/audit_cohort_timing.py` | 12 |
+| `scripts/analyze_glide.py` | 13 |
 | `MAIN_UX.py` (control center) | one menu that launches every script below |
 
 Core modules `config`, `io_utils`, `sync`, `audio_processing`, `acoustic_features`, `segmentation`,

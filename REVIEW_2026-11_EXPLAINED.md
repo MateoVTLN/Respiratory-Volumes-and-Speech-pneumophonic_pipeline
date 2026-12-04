@@ -42,6 +42,13 @@ the fixes. File names and column names are written in code style so that they ca
 4. **The critiques of Zocco's thesis are kept in one place.** `ZOCCO_2025_CRITIQUE.md` lists what her
    thesis and code did, what is wrong or untested, and the evidence. It is meant as the starting point of
    the new thesis.
+5. **Zocco's glide result holds against a control (4 December).** In the glide, where the voice slides from
+   a low to a high pitch, she found that the rib cage pushes a larger share of the air in the high part.
+   With her own split points our files give the same numbers, 49 % then 64 %. The same subject's long flat
+   vowel, cut after the same amounts of air, shows no such rise, so the change is not just the progress of
+   the breath. But in the high part of the glide the signal level is also higher, and the size of the
+   change follows neither the rise in pitch nor the rise in signal level, so it cannot be said that pitch
+   itself calls on the rib cage. The flow of air does not change. Notebook n°13 shows all of it.
 
 ## Start here: what changed on 1 December 2026
 
